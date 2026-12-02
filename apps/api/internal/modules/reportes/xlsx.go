@@ -79,7 +79,7 @@ func WriteXLSX(out io.Writer, report Report, filter Filter) error {
 	b.Widths(workbook.Movements, 15, 39, 52, 20, 10, 15, 43, 36, 28, 30, 30, 23, 19)
 	b.Title(workbook.Movements, "Movimientos de horas", "Detalle de la selección exportada · la fecha corresponde a la actividad", 13)
 	b.Table(workbook.Movements, "MovimientosActividad", 1, 5, []any{"Carnet", "Estudiante", "Proyecto", "Fecha de actividad",
-		"Horas", "Naturaleza", "Facultad histórica", "Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Distrito vigente", "Estado vigente"}, details)
+		"Horas", "Naturaleza", "Facultad histórica", "Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Municipio de ejecución", "Estado vigente"}, details)
 	b.Freeze(workbook.Movements, 5)
 	return b.Write(out)
 }
@@ -87,7 +87,7 @@ func WriteXLSX(out io.Writer, report Report, filter Filter) error {
 func filterRows(filter Filter) [][]any {
 	fields := [][2]string{
 		{"Actividad desde", filter.From}, {"Actividad hasta", filter.To}, {"Estado vigente", filter.State},
-		{"Departamento vigente", filter.Department}, {"Municipio vigente", filter.Municipality}, {"Distrito vigente", filter.District},
+		{"Departamento vigente", filter.Department}, {"Agrupación territorial", filter.Municipality}, {"Municipio de ejecución", filter.District},
 		{"Carrera histórica", filter.Career}, {"Tipo histórico", filter.Type},
 	}
 	for _, area := range filter.Areas {
