@@ -1,4 +1,4 @@
-// Package admin owns persistence for the approved single ADMIN role.
+// Package admin owns persistence for portal accounts.
 package admin
 
 import (
@@ -24,7 +24,11 @@ var (
 	ErrStorage      = errors.New("no se pudo completar la operación de identidad")
 )
 
+const RoleSupport = "SOPORTE"
+
 type Administrator struct {
+	Rol            string
+	VersionSesion  int32
 	ID             pgtype.UUID
 	Correo         string
 	ContrasenaHash string `json:"-"`
@@ -88,7 +92,7 @@ func (r *Repository) List(ctx context.Context, limit int32, offset int64, descen
 	}
 	result := make([]Administrator, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, Administrator{ID: row.ID, Correo: row.Correo, Activo: row.Activo, CreadoEn: row.CreadoEn.Time, ActualizadoEn: row.ActualizadoEn.Time})
+		result = append(result, Administrator{ID: row.ID, Correo: row.Correo, Activo: row.Activo, Rol: row.Rol, CreadoEn: row.CreadoEn.Time, ActualizadoEn: row.ActualizadoEn.Time})
 	}
 	return result, nil
 }
@@ -99,7 +103,7 @@ func (r *Repository) Count(ctx context.Context) (int32, error) {
 }
 
 func fromRow(row admindb.HorasSocialesAdministrador) Administrator {
-	return Administrator{row.ID, row.Correo, row.ContrasenaHash, row.Activo, row.CreadoEn.Time, row.ActualizadoEn.Time}
+	return Administrator{ID: row.ID, Correo: row.Correo, ContrasenaHash: row.ContrasenaHash, Activo: row.Activo, CreadoEn: row.CreadoEn.Time, ActualizadoEn: row.ActualizadoEn.Time, Rol: row.Rol, VersionSesion: row.VersionSesion}
 }
 
 func storageError(err error) error {
@@ -117,4 +121,17 @@ func storageError(err error) error {
 		return ErrDuplicate
 	}
 	return ErrStorage
+}
+
+func (r *Repository) FindSession(ctx context.Context, id pgtype.UUID) (Administrator, error) {
+	row, err := r.queries.GetAdministradorSesion(ctx, id)
+	return Administrator{ID: row.ID, Correo: row.Correo, Activo: row.Activo, Rol: row.Rol, VersionSesion: row.VersionSesion}, storageError(err)
+}
+
+func (r *Repository) ResetPassword(ctx context.Context, id pgtype.UUID, hash string) (Administrator, error) {
+	if !strings.HasPrefix(hash, "$argon2id$") {
+		return Administrator{}, ErrInvalidHash
+	}
+	row, err := r.queries.ResetAdministradorPassword(ctx, admindb.ResetAdministradorPasswordParams{ID: id, ContrasenaHash: hash})
+	return fromRow(row), storageError(err)
 }

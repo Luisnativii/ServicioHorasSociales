@@ -409,6 +409,13 @@ GRANT USAGE ON SCHEMA horas_sociales TO hs_app;
 GRANT SELECT, INSERT ON horas_sociales.administrador TO hs_app;
 GRANT SELECT, INSERT, UPDATE ON horas_sociales.administrador TO hs_core_probe;
 SQL
+  if [ "$(db_sql <<'SQL'
+SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'horas_sociales'
+               AND table_name = 'administrador' AND column_name = 'version_sesion');
+SQL
+)" != t ]; then
+    sed '/^-- +goose Down/,$d' apps/api/db/migrations/00008_roles_portal.sql | db_sql
+  fi
   dc build web e2e-admin e2e
   for suffix in a b; do
     email="e2e-$suffix@example.test"

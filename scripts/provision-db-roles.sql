@@ -26,6 +26,15 @@ REVOKE ALL ON SCHEMA horas_sociales FROM hs_app;
 GRANT USAGE ON SCHEMA horas_sociales TO hs_app;
 GRANT USAGE ON SCHEMA public TO hs_migrator;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA horas_sociales TO hs_app;
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'horas_sociales'
+             AND table_name = 'administrador' AND column_name = 'version_sesion') THEN
+    REVOKE INSERT, UPDATE, DELETE ON horas_sociales.administrador FROM hs_app;
+    GRANT INSERT (correo, contrasena_hash),
+      UPDATE (activo, actualizado_en, contrasena_hash, version_sesion)
+      ON horas_sociales.administrador TO hs_app;
+  END IF;
+END $$;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA horas_sociales TO hs_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE hs_migrator IN SCHEMA horas_sociales
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hs_app;

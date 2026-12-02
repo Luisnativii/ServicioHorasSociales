@@ -12,9 +12,11 @@ import (
 
 	"horas-sociales/api/internal/modules/admin"
 	"horas-sociales/api/internal/platform/auth"
+	"horas-sociales/api/internal/platform/password"
 )
 
 type cuentaRespuesta struct {
+	Rol    string `json:"rol"`
 	ID     string `json:"id"`
 	Correo string `json:"correo"`
 	Activo bool   `json:"activo"`
@@ -32,7 +34,7 @@ type paginaRespuesta struct {
 }
 
 func cuentaDesdeModelo(a admin.Administrator) cuentaRespuesta {
-	return cuentaRespuesta{ID: a.ID.String(), Correo: a.Correo, Activo: a.Activo}
+	return cuentaRespuesta{ID: a.ID.String(), Correo: a.Correo, Activo: a.Activo, Rol: a.Rol}
 }
 
 // listarCuentasHandler implementa GET /api/v1/admin/cuentas.
@@ -90,24 +92,8 @@ func cambiarEstadoHandler(buscar administradorBuscador, activar bool) http.Handl
 			return
 		}
 
-		idStr := chi.URLParam(r, "id")
-		if !auth.ValidSubject(idStr) {
-			WriteError(w, r, "bad_request")
-			return
-		}
-
-		var id pgtype.UUID
-		if err := id.Scan(idStr); err != nil {
-			WriteError(w, r, "bad_request")
-			return
-		}
-
-		if _, err := buscar.FindByID(ctx, id); err != nil {
-			if errors.Is(err, admin.ErrNotFound) {
-				WriteError(w, r, "not_found")
-			} else {
-				WriteError(w, r, "internal_error")
-			}
+		id, ok := managedAccount(ctx, w, r, buscar)
+		if !ok {
 			return
 		}
 
@@ -120,11 +106,69 @@ func cambiarEstadoHandler(buscar administradorBuscador, activar bool) http.Handl
 		// Registrar actor y resultado sin secretos ni hashes.
 		slog.Info("cambio de estado de cuenta",
 			"actor", identidad.ID,
-			"cuenta", idStr,
+			"cuenta", id.String(),
 			"activo", actualizada.Activo,
 			"resultado", "ok")
 
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, r, http.StatusOK, cuentaDesdeModelo(actualizada))
+	}
+}
+
+func managedAccount(ctx context.Context, w http.ResponseWriter, r *http.Request, buscar administradorBuscador) (pgtype.UUID, bool) {
+	var id pgtype.UUID
+	raw := chi.URLParam(r, "id")
+	if !auth.ValidSubject(raw) || id.Scan(raw) != nil {
+		WriteError(w, r, "bad_request")
+		return id, false
+	}
+	target, err := buscar.FindSession(ctx, id)
+	switch {
+	case errors.Is(err, admin.ErrNotFound):
+		WriteError(w, r, "not_found")
+	case err != nil:
+		WriteError(w, r, "internal_error")
+	case target.Rol != "ADMIN":
+		WriteError(w, r, "forbidden")
+	default:
+		return id, true
+	}
+	return id, false
+}
+
+func cambiarPasswordHandler(buscar administradorBuscador) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		id, ok := managedAccount(ctx, w, r, buscar)
+		if !ok {
+			return
+		}
+		var entrada struct {
+			Contrasena string `json:"contrasena"`
+		}
+		if err := ReadJSON(w, r, &entrada); err != nil {
+			WriteInputError(w, r, err)
+			return
+		}
+		value := []byte(entrada.Contrasena)
+		defer clear(value)
+		hash, err := password.Hash(ctx, value)
+		if errors.Is(err, password.ErrPolicy) {
+			WriteError(w, r, "bad_request")
+			return
+		}
+		if err != nil {
+			WriteError(w, r, "internal_error")
+			return
+		}
+		if _, err := buscar.ResetPassword(ctx, id, hash); err != nil {
+			WriteError(w, r, "internal_error")
+			return
+		}
+		identidad, _ := auth.FromContext(r.Context())
+		slog.Info("contraseña de administrador restablecida", "actor", identidad.ID, "cuenta", id.String())
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

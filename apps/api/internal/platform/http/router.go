@@ -107,8 +107,17 @@ func Router(db Pinger, options ...Options) http.Handler {
 		})
 		private.Group(func(protected chi.Router) {
 			protected.Use(RequireAdmin(config.Tokens), RequireCSRF(config.Browser))
-			protected.Get("/auth/me", meHandler(config.Buscador))
+			if config.Buscador != nil {
+				protected.Use(requireActiveAccount(config.Buscador))
+			}
+			if config.Buscador != nil {
+				protected.Get("/auth/me", meHandler)
+			} else {
+				protected.With(requireActiveAccount(nil)).Get("/auth/me", meHandler)
+			}
 			protected.Route("/admin/cuentas", func(cuentas chi.Router) {
+				cuentas.Use(requireSupport)
+				cuentas.Post("/{id}/contrasena", cambiarPasswordHandler(config.Buscador))
 				cuentas.Get("/", listarCuentasHandler(config.Buscador))
 				cuentas.Post("/{id}/activar", cambiarEstadoHandler(config.Buscador, true))
 				cuentas.Post("/{id}/desactivar", cambiarEstadoHandler(config.Buscador, false))

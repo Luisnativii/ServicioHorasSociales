@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom';
+import { useSession } from './session';
 import Login from '../features/auth/Login';
 import ServiceStatus from './ServiceStatus';
 import Accounts from '../features/accounts/Accounts';
@@ -11,6 +12,11 @@ import Projects from '../features/projects/Projects';
 import Students from '../features/students/Students';
 import AdminLayout, { Home, MissingPage, SessionGuard } from './AdminLayout';
 
+function SupportAccounts() {
+  const session = useSession();
+  return session.user?.rol === 'SOPORTE' ? <Accounts /> : <MissingPage />;
+}
+
 export default function App() {
   return <Routes>
     <Route path="/login" element={<Login />} />
@@ -18,7 +24,7 @@ export default function App() {
     <Route element={<SessionGuard />}>
       <Route element={<AdminLayout />}>
         <Route index element={<Home />} />
-        <Route path="/administradores" element={<Accounts />} />
+        <Route path="/administradores" element={<SupportAccounts />} />
         <Route path="/instituciones" element={<Institutions />} />
         <Route path="/reportes" element={<ActivityReport />} />
         <Route path="/proyectos" element={<Projects />} />

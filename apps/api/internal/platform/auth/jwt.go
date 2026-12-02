@@ -25,7 +25,15 @@ var (
 	ErrKey   = errors.New("JWT_KEY_FILE requiere un archivo regular protegido de 32 bytes; ejecuta scripts/init-jwt-key.sh")
 )
 
-type Identity struct{ ID string }
+type Identity struct {
+	ID             string
+	SessionVersion int32
+}
+
+type sessionClaims struct {
+	jwt.RegisteredClaims
+	SessionVersion int32 `json:"sv,omitempty"`
+}
 type identityKey struct{}
 
 func FromContext(ctx context.Context) (Identity, bool) {
@@ -94,13 +102,16 @@ func ValidSubject(id string) bool {
 }
 
 // Issue is used only after a successful login in #26; it is not an HTTP endpoint.
-func (t *Tokens) Issue(subject string) (string, error) {
+func (t *Tokens) Issue(subject string, version ...int32) (string, error) {
 	if t == nil || !ValidSubject(subject) {
 		return "", ErrToken
 	}
 	now := t.now().UTC().Truncate(time.Second)
-	claims := jwt.RegisteredClaims{Issuer: Issuer, Audience: jwt.ClaimStrings{Audience}, Subject: subject,
-		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(Lifetime))}
+	claims := sessionClaims{RegisteredClaims: jwt.RegisteredClaims{Issuer: Issuer, Audience: jwt.ClaimStrings{Audience}, Subject: subject,
+		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(Lifetime))}}
+	if len(version) > 0 {
+		claims.SessionVersion = version[0]
+	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(t.key)
 }
 
@@ -108,7 +119,7 @@ func (t *Tokens) Verify(raw string) (Identity, error) {
 	if t == nil || len(raw) == 0 || len(raw) > 4096 {
 		return Identity{}, ErrToken
 	}
-	claims := &jwt.RegisteredClaims{}
+	claims := &sessionClaims{}
 	token, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, ErrToken
@@ -123,5 +134,5 @@ func (t *Tokens) Verify(raw string) (Identity, error) {
 	if claims.IssuedAt.Unix() <= 0 || claims.ExpiresAt.Sub(claims.IssuedAt.Time) != Lifetime {
 		return Identity{}, ErrToken
 	}
-	return Identity{ID: claims.Subject}, nil
+	return Identity{ID: claims.Subject, SessionVersion: claims.SessionVersion}, nil
 }

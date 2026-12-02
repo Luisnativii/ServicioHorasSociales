@@ -18,6 +18,19 @@ export function listClassification(kind: ClassificationKind, params: URLSearchPa
   return api.request<ClassificationPage>(`${base}/${kind}?${params}`, { signal });
 }
 
+export async function listAllClassification(kind: ClassificationKind, filters: URLSearchParams, signal: AbortSignal) {
+  const params = new URLSearchParams(filters);
+  const options = new Map<string, ClassificationOption>();
+  const pageSize = 100;
+  params.set('page_size', String(pageSize));
+  for (let page = 1; ; page++) {
+    params.set('page', String(page));
+    const result = await listClassification(kind, params, signal);
+    for (const option of result.opciones) options.set(option.id, option);
+    if (page * pageSize >= result.pagina.total || result.opciones.length < pageSize) return [...options.values()];
+  }
+}
+
 export function changeClassification(kind: ClassificationKind, change: ClassificationChange) {
   const collection = `${base}/${kind}`;
   if (change.action === 'create') {

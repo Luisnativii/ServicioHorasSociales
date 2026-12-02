@@ -10,7 +10,7 @@ SELECT * FROM horas_sociales.administrador WHERE correo = $1;
 SELECT * FROM horas_sociales.administrador WHERE id = $1;
 
 -- name: ListAdministradores :many
-SELECT id, correo, activo, creado_en, actualizado_en
+SELECT id, correo, activo, creado_en, actualizado_en, rol
 FROM horas_sociales.administrador
 ORDER BY
   CASE WHEN sqlc.arg(descendente)::boolean THEN creado_en END DESC,
@@ -21,9 +21,20 @@ LIMIT sqlc.arg(limite)::integer OFFSET sqlc.arg(desplazamiento)::bigint;
 
 -- name: SetAdministradorActivo :one
 UPDATE horas_sociales.administrador
-SET activo = $2, actualizado_en = now()
-WHERE id = $1
+SET activo = $2, actualizado_en = now(),
+    version_sesion = version_sesion + CASE WHEN activo <> $2 THEN 1 ELSE 0 END
+WHERE id = $1 AND rol = 'ADMIN'
 RETURNING *;
 
 -- name: CountAdministradores :one
 SELECT count(*)::int AS total FROM horas_sociales.administrador;
+
+-- name: ResetAdministradorPassword :one
+UPDATE horas_sociales.administrador
+SET contrasena_hash = $2, actualizado_en = now(), version_sesion = version_sesion + 1
+WHERE id = $1 AND rol = 'ADMIN'
+RETURNING *;
+
+-- name: GetAdministradorSesion :one
+SELECT id, correo, activo, rol, version_sesion
+FROM horas_sociales.administrador WHERE id = $1;

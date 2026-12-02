@@ -154,6 +154,9 @@ func TestCuentasPostgreSQL(t *testing.T) {
 		pool.Exec(ctx, `DELETE FROM horas_sociales.administrador WHERE correo IN ('cuentauno@ejemplo.test','cuentados@ejemplo.test')`)
 	}()
 
+	if _, err := pool.Exec(ctx, "UPDATE horas_sociales.administrador SET rol = 'SOPORTE' WHERE id = $1", uno.ID); err != nil {
+		t.Fatal(err)
+	}
 	tokens, _, origen := cuentasRouterPG(t, pool)
 	actor := tokenValidoPG(t, tokens, uno.ID)
 	csrf := csrfCookiePG(t, origen)
@@ -200,7 +203,7 @@ func TestCuentasPostgreSQL(t *testing.T) {
 
 	t.Run("desactivar cuenta activa", func(t *testing.T) {
 		csrfAcceso := csrfCookiePGConAcceso(t, origen, actor)
-		ruta := "/api/v1/admin/cuentas/" + uuidString(uno.ID) + "/desactivar"
+		ruta := "/api/v1/admin/cuentas/" + uuidString(dos.ID) + "/desactivar"
 		res, cuerpo := doCuentas(t, origen, "POST", ruta, actor, csrfAcceso)
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("desactivar: %d %s", res.StatusCode, cuerpo)
@@ -209,7 +212,7 @@ func TestCuentasPostgreSQL(t *testing.T) {
 		if err := json.Unmarshal(cuerpo, &cuenta); err != nil {
 			t.Fatal(err)
 		}
-		if cuenta.ID != uno.ID.String() || cuenta.Activo {
+		if cuenta.ID != dos.ID.String() || cuenta.Activo {
 			t.Fatalf("cuenta no desactivada: %+v", cuenta)
 		}
 	})
