@@ -46,11 +46,13 @@ export default function AdminLayout() {
     main.current?.focus();
   }, [location.pathname, current?.title]);
 
+  const visibleMenu = menuItems.filter(item => item.path !== '/administradores' || session.user?.rol === 'SOPORTE');
+
   function links() {
     return <nav aria-label="Navegación principal" className="shell-nav">
-      {navGroups.map(group => <div className="shell-nav-group" key={group}>
+      {navGroups.filter(group => visibleMenu.some(item => item.group === group)).map(group => <div className="shell-nav-group" key={group}>
         <p className="shell-nav-label">{group}</p>
-        {menuItems.filter(item => item.group === group).map(item => <NavLink key={item.path} to={item.path} end onClick={() => {
+        {visibleMenu.filter(item => item.group === group).map(item => <NavLink key={item.path} to={item.path} end onClick={() => {
           if (menu.current?.open) { navigatingMenu.current = true; menu.current.close(); }
         }} className="shell-nav-link">{item.label}</NavLink>)}
       </div>)}
@@ -82,7 +84,7 @@ export default function AdminLayout() {
           onClick={() => menu.current?.showModal()}>Menú</button>
         <p className="shell-section-title">{current?.title ?? 'Página no disponible'}</p>
         <span className="shell-mobile-brand" aria-hidden="true">Horas Sociales</span>
-        <div className="shell-account"><span className="shell-account-dot" aria-hidden="true" /><span>{session.user?.correo}</span><small>ADMIN</small></div>
+        <div className="shell-account"><span className="shell-account-dot" aria-hidden="true" /><span>{session.user?.correo}</span><small>{session.user?.rol === 'SOPORTE' ? 'Soporte' : 'Administración'}</small></div>
       </header>
       <nav className="shell-quick-nav" aria-label="Accesos frecuentes">
         {navigation.filter(item => quickPaths.includes(item.path)).map(item =>

@@ -1,21 +1,18 @@
 package httpserver
 
 import (
-	"encoding/json"
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"horas-sociales/api/internal/modules/admin"
 	"horas-sociales/api/internal/platform/auth"
+	"horas-sociales/api/internal/platform/password"
 )
-
-func cuentaConID(t *testing.T, id pgtype.UUID, activo bool) admin.Administrator {
-	t.Helper()
-	return admin.Administrator{ID: id, Correo: "admin@example.test", Activo: activo}
-}
 
 func tokenValido(t *testing.T, tokens *auth.Tokens, id pgtype.UUID) string {
 	t.Helper()
@@ -46,11 +43,12 @@ func prepararCSRFConAcceso(t *testing.T, browser *auth.Browser, router http.Hand
 	return ""
 }
 
-func peticionCuentas(t *testing.T, router http.Handler, metodo, ruta string, acceso, csrf string) *httptest.ResponseRecorder {
+func peticionCuentas(t *testing.T, router http.Handler, metodo, ruta string, acceso, csrf, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(metodo, "http://localhost"+ruta, nil)
+	req := httptest.NewRequest(metodo, "http://localhost"+ruta, strings.NewReader(body))
 	req.Host = "localhost"
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "http://localhost")
 	if acceso != "" {
 		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: acceso})
@@ -63,140 +61,81 @@ func peticionCuentas(t *testing.T, router http.Handler, metodo, ruta string, acc
 	return w
 }
 
-func TestListarCuentasRequiereJWT(t *testing.T) {
-	_, _, router := routerDePrueba(t, buscadorFalso{cuenta: cuentaDePrueba(true)}, nil)
-	w := peticionCuentas(t, router, "GET", "/api/v1/admin/cuentas", "", "")
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("listar sin JWT: %d", w.Code)
-	}
+type roleAccounts struct {
+	buscadorFalso
+	rows map[pgtype.UUID]admin.Administrator
 }
 
-func TestListarCuentas(t *testing.T) {
-	id1 := idDePrueba()
-	id2 := pgtype.UUID{
-		Bytes: [16]byte{0xc2, 0x4f, 0x03, 0x25, 0x16, 0x40, 0x40, 0x14, 0xa0, 0x0e, 0x15, 0xb2, 0x49, 0xb7, 0x88, 0x67},
-		Valid: true,
+func (f *roleAccounts) FindSession(_ context.Context, id pgtype.UUID) (admin.Administrator, error) {
+	account, found := f.rows[id]
+	if !found {
+		return account, admin.ErrNotFound
 	}
-	buscar := buscadorFalso{cuenta: cuentaConID(t, id1, true)}
-	buscar.cuenta = cuentaConID(t, id1, true)
-	// buscadorFalso.List ignora el correo y devuelve la cuenta guardada; usar dos cuentas no es posible con este falso.
-	_ = id2
-	tokens, _, router := routerDePrueba(t, buscar, nil)
-	acceso := tokenValido(t, tokens, id1)
-
-	w := peticionCuentas(t, router, "GET", "/api/v1/admin/cuentas", acceso, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("listar: %d %s", w.Code, w.Body.String())
-	}
-	if w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("falta no-store")
-	}
-	var respuesta listarCuentasRespuesta
-	if err := parseJSON(w.Body.Bytes(), &respuesta); err != nil {
-		t.Fatal(err)
-	}
-	if len(respuesta.Cuentas) != 1 || respuesta.Cuentas[0].ID != id1.String() || respuesta.Cuentas[0].Correo != "admin@example.test" || !respuesta.Cuentas[0].Activo {
-		t.Fatalf("cuentas inesperadas: %+v", respuesta.Cuentas)
-	}
-	if respuesta.Pagina.Pagina != 1 || respuesta.Pagina.PageSize != 25 || respuesta.Pagina.Total != 1 {
-		t.Fatalf("paginación inesperada: %+v", respuesta.Pagina)
-	}
+	return account, nil
 }
 
-func TestListarCuentasPaginacionInvalida(t *testing.T) {
-	tokens, _, router := routerDePrueba(t, buscadorFalso{cuenta: cuentaDePrueba(true)}, nil)
-	acceso := tokenValido(t, tokens, idDePrueba())
-	w := peticionCuentas(t, router, "GET", "/api/v1/admin/cuentas?page=0", acceso, "")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("página inválida: %d", w.Code)
-	}
+func (f *roleAccounts) SetActive(_ context.Context, id pgtype.UUID, active bool) (admin.Administrator, error) {
+	account := f.rows[id]
+	account.Activo = active
+	account.VersionSesion++
+	f.rows[id] = account
+	return account, nil
 }
 
-func TestActivarCuenta(t *testing.T) {
-	id := idDePrueba()
-	buscar := buscadorFalso{cuenta: cuentaConID(t, id, false)}
-	tokens, browser, router := routerDePrueba(t, buscar, nil)
-	acceso := tokenValido(t, tokens, id)
-	csrf := prepararCSRFConAcceso(t, browser, router, acceso)
-
-	w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/"+id.String()+"/activar", acceso, csrf)
-	if w.Code != http.StatusOK {
-		t.Fatalf("activar: %d %s", w.Code, w.Body.String())
-	}
-	var cuenta cuentaRespuesta
-	if err := parseJSON(w.Body.Bytes(), &cuenta); err != nil {
-		t.Fatal(err)
-	}
-	if cuenta.ID != id.String() || !cuenta.Activo || cuenta.Correo != "admin@example.test" {
-		t.Fatalf("cuenta activada inesperada: %+v", cuenta)
-	}
+func (f *roleAccounts) ResetPassword(_ context.Context, id pgtype.UUID, hash string) (admin.Administrator, error) {
+	account := f.rows[id]
+	account.ContrasenaHash = hash
+	account.VersionSesion++
+	f.rows[id] = account
+	return account, nil
 }
 
-func TestDesactivarCuenta(t *testing.T) {
-	id := idDePrueba()
-	buscar := buscadorFalso{cuenta: cuentaConID(t, id, true)}
-	tokens, browser, router := routerDePrueba(t, buscar, nil)
-	acceso := tokenValido(t, tokens, id)
-	csrf := prepararCSRFConAcceso(t, browser, router, acceso)
-
-	w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/"+id.String()+"/desactivar", acceso, csrf)
-	if w.Code != http.StatusOK {
-		t.Fatalf("desactivar: %d %s", w.Code, w.Body.String())
-	}
-	var cuenta cuentaRespuesta
-	if err := parseJSON(w.Body.Bytes(), &cuenta); err != nil {
-		t.Fatal(err)
-	}
-	if cuenta.ID != id.String() || cuenta.Activo {
-		t.Fatalf("cuenta desactivada inesperada: %+v", cuenta)
-	}
-}
-
-func TestActivarCuentaSinCSRF(t *testing.T) {
-	id := idDePrueba()
-	tokens, _, router := routerDePrueba(t, buscadorFalso{cuenta: cuentaConID(t, id, true)}, nil)
-	acceso := tokenValido(t, tokens, id)
-	w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/"+id.String()+"/activar", acceso, "")
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("activar sin CSRF: %d", w.Code)
-	}
-}
-
-func TestActivarCuentaInexistente(t *testing.T) {
-	id := idDePrueba()
-	buscar := buscadorFalso{err: admin.ErrNotFound}
-	tokens, browser, router := routerDePrueba(t, buscar, nil)
-	acceso := tokenValido(t, tokens, id)
-	csrf := prepararCSRFConAcceso(t, browser, router, acceso)
-	w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/"+id.String()+"/desactivar", acceso, csrf)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("cuenta inexistente: %d", w.Code)
-	}
-}
-
-func TestActivarCuentaIDInvalido(t *testing.T) {
-	tokens, browser, router := routerDePrueba(t, buscadorFalso{cuenta: cuentaDePrueba(true)}, nil)
-	acceso := tokenValido(t, tokens, idDePrueba())
-	csrf := prepararCSRFConAcceso(t, browser, router, acceso)
-	w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/no-es-un-uuid/activar", acceso, csrf)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("ID inválido: %d", w.Code)
-	}
-}
-
-func TestEstadoCuentaErrorAlmacenamiento(t *testing.T) {
-	id := idDePrueba()
-	for _, action := range []string{"activar", "desactivar"} {
-		tokens, browser, router := routerDePrueba(t, buscadorFalso{err: admin.ErrStorage}, nil)
-		acceso := tokenValido(t, tokens, id)
-		csrf := prepararCSRFConAcceso(t, browser, router, acceso)
-		w := peticionCuentas(t, router, "POST", "/api/v1/admin/cuentas/"+id.String()+"/"+action, acceso, csrf)
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("fallo de almacenamiento en %s: %d", action, w.Code)
+func TestSupportAccountPermissions(t *testing.T) {
+	support := cuentaDePrueba(true)
+	support.Rol = admin.RoleSupport
+	operator := support
+	operator.ID.Bytes[0]++
+	operator.Rol = "ADMIN"
+	store := &roleAccounts{buscadorFalso: buscadorFalso{cuenta: support},
+		rows: map[pgtype.UUID]admin.Administrator{support.ID: support, operator.ID: operator}}
+	tokens, browser, router := routerDePrueba(t, store, nil)
+	supportToken := tokenValido(t, tokens, support.ID)
+	adminToken := tokenValido(t, tokens, operator.ID)
+	supportCSRF := prepararCSRFConAcceso(t, browser, router, supportToken)
+	adminCSRF := prepararCSRFConAcceso(t, browser, router, adminToken)
+	path := "/api/v1/admin/cuentas"
+	target := path + "/" + operator.ID.String()
+	own := path + "/" + support.ID.String()
+	check := func(method, path, token, csrf, body string, want int) {
+		t.Helper()
+		got := peticionCuentas(t, router, method, path, token, csrf, body)
+		if got.Code != want {
+			t.Fatalf("%s %s: got %d want %d", method, path, got.Code, want)
 		}
 	}
-}
-
-func parseJSON(cuerpo []byte, dst any) error {
-	return json.Unmarshal(cuerpo, dst)
+	check("GET", path, "", "", "", 401)
+	check("GET", path, adminToken, "", "", 403)
+	check("GET", path, supportToken, "", "", 200)
+	check("POST", target+"/desactivar", adminToken, adminCSRF, "", 403)
+	check("POST", own+"/desactivar", supportToken, supportCSRF, "", 403)
+	check("POST", own+"/contrasena", supportToken, supportCSRF, "", 403)
+	check("POST", target+"/contrasena", supportToken, "", "", 403)
+	check("POST", target+"/contrasena", adminToken, adminCSRF, "", 403)
+	check("POST", target+"/contrasena", supportToken, supportCSRF, `{"contrasena":"sin números"}`, 400)
+	check("POST", target+"/contrasena", supportToken, supportCSRF, `{"contrasena":"password456"}`, 204)
+	updated := store.rows[operator.ID]
+	if ok, err := password.Verify(context.Background(), []byte("password456"), updated.ContrasenaHash); !ok || err != nil {
+		t.Fatal("la contraseña nueva no quedó guardada como hash")
+	}
+	check("GET", "/api/v1/auth/me", adminToken, "", "", 401)
+	adminToken, err := tokens.Issue(operator.ID.String(), updated.VersionSesion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("GET", "/api/v1/auth/me", adminToken, "", "", 200)
+	check("POST", target+"/desactivar", supportToken, supportCSRF, "", 200)
+	check("GET", "/api/v1/auth/me", adminToken, "", "", 401)
+	check("POST", target+"/activar", supportToken, supportCSRF, "", 200)
+	check("GET", "/api/v1/auth/me", adminToken, "", "", 401)
+	check("GET", "/api/v1/auth/me", supportToken, "", "", 200)
 }

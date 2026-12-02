@@ -15,4 +15,6 @@ type HorasSocialesAdministrador struct {
 	Activo         bool
 	CreadoEn       pgtype.Timestamptz
 	ActualizadoEn  pgtype.Timestamptz
+	Rol            string
+	VersionSesion  int32
 }

@@ -2,10 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, NetworkError } from '../../lib/api';
-import { changeClassification, listClassification, type ClassificationChange, type ClassificationKind, type ClassificationOption } from './api';
+import { changeClassification, listAllClassification, type ClassificationChange, type ClassificationKind, type ClassificationOption } from './api';
 
 const path = '/catalogos/clasificacion';
-const pageSizes = [10, 25, 50];
 const classificationHelp: Record<ClassificationKind, string> = {
   'tipos-proyecto': 'El tipo describe qué clase de trabajo se realiza, como apoyo institucional.',
   areas: 'El área indica el tema del proyecto, como educación o salud comunitaria.',
@@ -53,20 +52,16 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
   const [name, setName] = useState('');
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
-  const pageValue = Number(params.get('page') ?? '1');
-  const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
-  const sizeValue = Number(params.get('page_size') ?? '25');
-  const size = pageSizes.includes(sizeValue) ? sizeValue : 25;
   const search = [...(params.get('q') ?? '')].slice(0, 200).join('');
   const includeInactive = params.get('incluir_inactivos') === 'true';
-  const filters = new URLSearchParams({ page: String(page), page_size: String(size) });
+  const filters = new URLSearchParams();
   if (search) filters.set('q', search);
   if (includeInactive) filters.set('incluir_inactivos', 'true');
 
   const queryKey = ['classification-catalog', kind];
   const listing = useQuery({
     queryKey: [...queryKey, filters.toString()],
-    queryFn: ({ signal }) => listClassification(kind, filters, signal),
+    queryFn: ({ signal }) => listAllClassification(kind, filters, signal),
   });
   const mutation = useMutation({
     mutationFn: (change: ClassificationChange) => changeClassification(kind, change),
@@ -90,7 +85,7 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
   function updateFilters(changes: Record<string, string | null>) {
     setNotice('');
     const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries({ page: null, ...changes })) {
+    for (const [key, value] of Object.entries({ page: null, page_size: null, ...changes })) {
       if (value) next.set(key, value);
       else next.delete(key);
     }
@@ -129,8 +124,7 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
   const isArea = kind === 'areas';
   const label = kind === 'modalidades' ? 'modalidad' : isArea ? 'área' : 'tipo de proyecto';
   const plural = kind === 'modalidades' ? 'modalidades' : isArea ? 'áreas' : 'tipos de proyecto';
-  const total = listing.data?.pagina.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / size));
+  const total = listing.data?.length ?? 0;
 
   return <>
     <form className="accounts-toolbar academic-toolbar" onSubmit={event => {
@@ -148,11 +142,6 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
           onChange={event => updateFilters({ incluir_inactivos: event.target.checked ? 'true' : null })} />
         Incluir inactivos
       </label>
-      <label>Resultados por página
-        <select value={size} onChange={event => updateFilters({ page_size: event.target.value })}>
-          {pageSizes.map(value => <option key={value}>{value}</option>)}
-        </select>
-      </label>
       <button ref={createButton} type="button" className="access-primary"
         onClick={event => open({ action: 'create' }, event.currentTarget)}>{kind === 'modalidades' ? 'Nueva modalidad' : isArea ? 'Nueva área' : 'Nuevo tipo'}</button>
     </form>
@@ -163,15 +152,14 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
         <p>No se pudo consultar el catálogo.</p>
         <button type="button" className="shell-secondary" onClick={() => void listing.refetch()}>Reintentar listado</button>
       </div>
-      : listing.data.opciones.length === 0 ? <div className="shell-empty">
-        <h2>{search || page > 1 ? 'No hay resultados en esta página' : `No hay ${plural}${includeInactive ? '' : isArea ? ' activas' : ' activos'}`}</h2>
-        {page > 1 && <button type="button" className="shell-secondary" onClick={() => updateFilters({})}>Primera página</button>}
+      : listing.data.length === 0 ? <div className="shell-empty">
+        <h2>{search ? 'No hay resultados para esta búsqueda' : `No hay ${plural}${includeInactive ? '' : isArea ? ' activas' : ' activos'}`}</h2>
       </div>
       : <div className="accounts-table-wrap" aria-busy={listing.isFetching}>
         <table className="accounts-table stacked-table" role="table">
           <caption className="sr-only">Catálogo de {plural}</caption>
           <thead><tr><th scope="col">Nombre</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
-          <tbody>{listing.data.opciones.map(option => <tr key={option.id}>
+          <tbody>{listing.data.map(option => <tr key={option.id}>
             <th scope="row">{option.nombre}</th>
             <td data-label="Estado"><span className="status-tag" data-tone={option.activo ? 'active' : 'neutral'}>
               {option.activo ? (isArea ? 'Activa' : 'Activo') : (isArea ? 'Inactiva' : 'Inactivo')}
@@ -187,15 +175,9 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
           </tr>)}</tbody>
         </table>
       </div>}
-    {listing.data && !listing.isError && <div className="accounts-pagination">
-      <p role="status">{total} {total === 1 ? 'resultado' : 'resultados'} · {page <= pages ? `Página ${page} de ${pages}` : `Página ${page} sin resultados`}</p>
-      <div>
-        <button type="button" className="shell-secondary" disabled={page <= 1 || listing.isFetching}
-          onClick={() => updateFilters({ page: String(page - 1) })}>Anterior</button>
-        <button type="button" className="shell-secondary" disabled={page >= pages || listing.isFetching}
-          onClick={() => updateFilters({ page: String(page + 1) })}>Siguiente</button>
-      </div>
-    </div>}
+    {listing.data && !listing.isError && <p role="status" className="accounts-pagination">
+      {total} {total === 1 ? 'resultado' : 'resultados'}
+    </p>}
 
     <dialog ref={dialog} className="shell-confirm classification-dialog" aria-labelledby="classification-editor-title"
       onCancel={event => {

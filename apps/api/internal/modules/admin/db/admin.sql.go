@@ -25,7 +25,7 @@ func (q *Queries) CountAdministradores(ctx context.Context) (int32, error) {
 const createAdministrador = `-- name: CreateAdministrador :one
 INSERT INTO horas_sociales.administrador (correo, contrasena_hash)
 VALUES ($1, $2)
-RETURNING id, correo, contrasena_hash, activo, creado_en, actualizado_en
+RETURNING id, correo, contrasena_hash, activo, creado_en, actualizado_en, rol, version_sesion
 `
 
 type CreateAdministradorParams struct {
@@ -43,12 +43,14 @@ func (q *Queries) CreateAdministrador(ctx context.Context, arg CreateAdministrad
 		&i.Activo,
 		&i.CreadoEn,
 		&i.ActualizadoEn,
+		&i.Rol,
+		&i.VersionSesion,
 	)
 	return i, err
 }
 
 const getAdministradorPorCorreo = `-- name: GetAdministradorPorCorreo :one
-SELECT id, correo, contrasena_hash, activo, creado_en, actualizado_en FROM horas_sociales.administrador WHERE correo = $1
+SELECT id, correo, contrasena_hash, activo, creado_en, actualizado_en, rol, version_sesion FROM horas_sociales.administrador WHERE correo = $1
 `
 
 func (q *Queries) GetAdministradorPorCorreo(ctx context.Context, correo string) (HorasSocialesAdministrador, error) {
@@ -61,12 +63,14 @@ func (q *Queries) GetAdministradorPorCorreo(ctx context.Context, correo string) 
 		&i.Activo,
 		&i.CreadoEn,
 		&i.ActualizadoEn,
+		&i.Rol,
+		&i.VersionSesion,
 	)
 	return i, err
 }
 
 const getAdministradorPorID = `-- name: GetAdministradorPorID :one
-SELECT id, correo, contrasena_hash, activo, creado_en, actualizado_en FROM horas_sociales.administrador WHERE id = $1
+SELECT id, correo, contrasena_hash, activo, creado_en, actualizado_en, rol, version_sesion FROM horas_sociales.administrador WHERE id = $1
 `
 
 func (q *Queries) GetAdministradorPorID(ctx context.Context, id pgtype.UUID) (HorasSocialesAdministrador, error) {
@@ -79,12 +83,40 @@ func (q *Queries) GetAdministradorPorID(ctx context.Context, id pgtype.UUID) (Ho
 		&i.Activo,
 		&i.CreadoEn,
 		&i.ActualizadoEn,
+		&i.Rol,
+		&i.VersionSesion,
+	)
+	return i, err
+}
+
+const getAdministradorSesion = `-- name: GetAdministradorSesion :one
+SELECT id, correo, activo, rol, version_sesion
+FROM horas_sociales.administrador WHERE id = $1
+`
+
+type GetAdministradorSesionRow struct {
+	ID            pgtype.UUID
+	Correo        string
+	Activo        bool
+	Rol           string
+	VersionSesion int32
+}
+
+func (q *Queries) GetAdministradorSesion(ctx context.Context, id pgtype.UUID) (GetAdministradorSesionRow, error) {
+	row := q.db.QueryRow(ctx, getAdministradorSesion, id)
+	var i GetAdministradorSesionRow
+	err := row.Scan(
+		&i.ID,
+		&i.Correo,
+		&i.Activo,
+		&i.Rol,
+		&i.VersionSesion,
 	)
 	return i, err
 }
 
 const listAdministradores = `-- name: ListAdministradores :many
-SELECT id, correo, activo, creado_en, actualizado_en
+SELECT id, correo, activo, creado_en, actualizado_en, rol
 FROM horas_sociales.administrador
 ORDER BY
   CASE WHEN $1::boolean THEN creado_en END DESC,
@@ -106,6 +138,7 @@ type ListAdministradoresRow struct {
 	Activo        bool
 	CreadoEn      pgtype.Timestamptz
 	ActualizadoEn pgtype.Timestamptz
+	Rol           string
 }
 
 func (q *Queries) ListAdministradores(ctx context.Context, arg ListAdministradoresParams) ([]ListAdministradoresRow, error) {
@@ -123,6 +156,7 @@ func (q *Queries) ListAdministradores(ctx context.Context, arg ListAdministrador
 			&i.Activo,
 			&i.CreadoEn,
 			&i.ActualizadoEn,
+			&i.Rol,
 		); err != nil {
 			return nil, err
 		}
@@ -134,11 +168,40 @@ func (q *Queries) ListAdministradores(ctx context.Context, arg ListAdministrador
 	return items, nil
 }
 
+const resetAdministradorPassword = `-- name: ResetAdministradorPassword :one
+UPDATE horas_sociales.administrador
+SET contrasena_hash = $2, actualizado_en = now(), version_sesion = version_sesion + 1
+WHERE id = $1 AND rol = 'ADMIN'
+RETURNING id, correo, contrasena_hash, activo, creado_en, actualizado_en, rol, version_sesion
+`
+
+type ResetAdministradorPasswordParams struct {
+	ID             pgtype.UUID
+	ContrasenaHash string
+}
+
+func (q *Queries) ResetAdministradorPassword(ctx context.Context, arg ResetAdministradorPasswordParams) (HorasSocialesAdministrador, error) {
+	row := q.db.QueryRow(ctx, resetAdministradorPassword, arg.ID, arg.ContrasenaHash)
+	var i HorasSocialesAdministrador
+	err := row.Scan(
+		&i.ID,
+		&i.Correo,
+		&i.ContrasenaHash,
+		&i.Activo,
+		&i.CreadoEn,
+		&i.ActualizadoEn,
+		&i.Rol,
+		&i.VersionSesion,
+	)
+	return i, err
+}
+
 const setAdministradorActivo = `-- name: SetAdministradorActivo :one
 UPDATE horas_sociales.administrador
-SET activo = $2, actualizado_en = now()
-WHERE id = $1
-RETURNING id, correo, contrasena_hash, activo, creado_en, actualizado_en
+SET activo = $2, actualizado_en = now(),
+    version_sesion = version_sesion + CASE WHEN activo <> $2 THEN 1 ELSE 0 END
+WHERE id = $1 AND rol = 'ADMIN'
+RETURNING id, correo, contrasena_hash, activo, creado_en, actualizado_en, rol, version_sesion
 `
 
 type SetAdministradorActivoParams struct {
@@ -156,6 +219,8 @@ func (q *Queries) SetAdministradorActivo(ctx context.Context, arg SetAdministrad
 		&i.Activo,
 		&i.CreadoEn,
 		&i.ActualizadoEn,
+		&i.Rol,
+		&i.VersionSesion,
 	)
 	return i, err
 }

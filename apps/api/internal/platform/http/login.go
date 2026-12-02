@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,7 +22,8 @@ import (
 // al transporte HTTP. La implementación productiva es admin.Repository.
 type administradorBuscador interface {
 	FindByEmail(context.Context, string) (admin.Administrator, error)
-	FindByID(context.Context, pgtype.UUID) (admin.Administrator, error)
+	FindSession(context.Context, pgtype.UUID) (admin.Administrator, error)
+	ResetPassword(context.Context, pgtype.UUID, string) (admin.Administrator, error)
 	List(context.Context, int32, int64, ...bool) ([]admin.Administrator, error)
 	Count(context.Context) (int32, error)
 	SetActive(context.Context, pgtype.UUID, bool) (admin.Administrator, error)
@@ -32,6 +34,7 @@ type administradorBuscador interface {
 const hashPrueba = "$argon2id$v=19$m=65536,t=3,p=4$aaaaaaaaaaaaaaaaaaaaaa$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 type identidadRespuesta struct {
+	Rol    string `json:"rol"`
 	ID     string `json:"id"`
 	Correo string `json:"correo"`
 }
@@ -104,7 +107,7 @@ func loginHandler(buscar administradorBuscador, limiter *ratelimit.Limiter, toke
 		}
 		limiter.RegistrarExito(ip)
 
-		raw, err := tokens.Issue(cuenta.ID.String())
+		raw, err := tokens.Issue(cuenta.ID.String(), cuenta.VersionSesion)
 		if err != nil {
 			WriteError(w, r, "internal_error")
 			return
@@ -114,33 +117,54 @@ func loginHandler(buscar administradorBuscador, limiter *ratelimit.Limiter, toke
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, r, http.StatusOK, identidadRespuesta{ID: cuenta.ID.String(), Correo: cuenta.Correo})
+		WriteJSON(w, r, http.StatusOK, identidadRespuesta{ID: cuenta.ID.String(), Correo: cuenta.Correo, Rol: cuenta.Rol})
 	}
 }
 
-// meHandler implementa GET /api/v1/auth/me. Una cuenta desactivada con JWT
-// vigente conserva el acceso hasta expirar: no hay revocación.
-func meHandler(buscar administradorBuscador) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
+type sessionAccountKey struct{}
 
-		identidad, ok := auth.FromContext(r.Context())
-		if !ok {
-			WriteError(w, r, "unauthorized")
-			return
-		}
-		id, err := idDeSesion(identidad.ID)
-		if err != nil {
-			WriteError(w, r, "unauthorized")
-			return
-		}
-		cuenta, err := buscar.FindByID(ctx, id)
-		if err != nil {
-			WriteError(w, r, "unauthorized")
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, r, http.StatusOK, identidadRespuesta{ID: cuenta.ID.String(), Correo: cuenta.Correo})
+func requireActiveAccount(buscar administradorBuscador) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			identidad, ok := auth.FromContext(r.Context())
+			if !ok || buscar == nil {
+				WriteError(w, r, "unauthorized")
+				return
+			}
+			id, err := idDeSesion(identidad.ID)
+			if err != nil {
+				WriteError(w, r, "unauthorized")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			cuenta, err := buscar.FindSession(ctx, id)
+			if err != nil && !errors.Is(err, admin.ErrNotFound) {
+				WriteError(w, r, "service_unavailable")
+				return
+			}
+			if err != nil || !cuenta.Activo || cuenta.VersionSesion != identidad.SessionVersion {
+				WriteError(w, r, "unauthorized")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionAccountKey{}, cuenta)))
+		})
 	}
+}
+
+func requireSupport(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cuenta, _ := r.Context().Value(sessionAccountKey{}).(admin.Administrator)
+		if cuenta.Rol != admin.RoleSupport {
+			WriteError(w, r, "forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func meHandler(w http.ResponseWriter, r *http.Request) {
+	cuenta, _ := r.Context().Value(sessionAccountKey{}).(admin.Administrator)
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, r, http.StatusOK, identidadRespuesta{ID: cuenta.ID.String(), Correo: cuenta.Correo, Rol: cuenta.Rol})
 }

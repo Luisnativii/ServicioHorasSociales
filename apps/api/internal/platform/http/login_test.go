@@ -27,7 +27,17 @@ func (f buscadorFalso) FindByEmail(context.Context, string) (admin.Administrator
 	return f.cuenta, f.err
 }
 
-func (f buscadorFalso) FindByID(context.Context, pgtype.UUID) (admin.Administrator, error) {
+func (f buscadorFalso) FindSession(_ context.Context, id pgtype.UUID) (admin.Administrator, error) {
+	if f.cuenta.ID == id {
+		return f.cuenta, f.err
+	}
+	if f.err != nil {
+		return admin.Administrator{}, f.err
+	}
+	return admin.Administrator{}, admin.ErrNotFound
+}
+
+func (f buscadorFalso) ResetPassword(_ context.Context, _ pgtype.UUID, _ string) (admin.Administrator, error) {
 	return f.cuenta, f.err
 }
 

@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { ApiClient, ApiError, api } from '../lib/api';
 
-export type Administrator = { id: string; correo: string };
+export type Administrator = { id: string; correo: string; rol?: 'ADMIN' | 'SOPORTE' };
 export type SessionState =
   | { status: 'loading' | 'anonymous'; user: null; error: null }
   | { status: 'authenticated'; user: Administrator; error: null }
@@ -18,7 +18,9 @@ export function createQueryClient(): QueryClient {
 
 function identity(value: Administrator): Administrator {
   if (!value || typeof value.id !== 'string' || typeof value.correo !== 'string') throw new Error('Respuesta de identidad no válida.');
-  return { id: value.id, correo: value.correo };
+  return value.rol === 'ADMIN' || value.rol === 'SOPORTE'
+    ? { id: value.id, correo: value.correo, rol: value.rol }
+    : { id: value.id, correo: value.correo };
 }
 
 export class SessionController {
