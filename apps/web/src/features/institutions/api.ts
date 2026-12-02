@@ -12,7 +12,7 @@ export type Institution = {
   nombre: string;
   codigo_css: string | null;
   activo: boolean;
-  sede: { distrito_id: string; nombre: string } | null;
+  sede: { distrito_id: string; nombre: string; departamento?: string } | null;
   ubicacion_heredada: string | null;
   contacto: Contact | null;
 };

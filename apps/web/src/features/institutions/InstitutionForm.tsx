@@ -4,7 +4,7 @@ import { ApiError, NetworkError } from '../../lib/api';
 import TerritorySelector, { type TerritorySelection } from '../territory/TerritorySelector';
 import { institutionKey, saveInstitution, type Institution } from './api';
 
-const emptyTerritory = { departmentId: '', municipalityId: '', districtId: '' };
+const emptyTerritory = { departmentId: '', municipalityId: '' };
 const contactFields = [
   { key: 'nombre', label: 'Nombre del contacto', type: 'text', limit: 200 },
   { key: 'correo', label: 'Correo', type: 'email', limit: undefined },
@@ -49,14 +49,14 @@ export default function InstitutionForm({ institution, onCancel, onSaved }: Prop
     const value = (key: string) => String(form.get(key) ?? '').trim();
     const nombre = value('nombre');
     const distrito_id = replaceSeat || !institution?.sede
-      ? territory.districtId || null
+      ? territory.municipalityId || null
       : institution.sede.distrito_id;
     if (!nombre) {
       setValidation('Escribe el nombre de la institución.');
       return;
     }
-    if ((replaceSeat || !institution?.sede) && territory.departmentId && !territory.districtId) {
-      setValidation('Selecciona un distrito o deja el departamento sin seleccionar.');
+    if ((replaceSeat || !institution?.sede) && territory.departmentId && !territory.municipalityId) {
+      setValidation('Selecciona un municipio o deja el departamento sin seleccionar.');
       return;
     }
     const contacto = editContact ? {
@@ -83,7 +83,7 @@ export default function InstitutionForm({ institution, onCancel, onSaved }: Prop
           <input name="nombre" defaultValue={institution?.nombre} required maxLength={200} />
         </label>
         {institution?.sede && <>
-          <p>Distrito guardado: {institution.sede.nombre}</p>
+          <p>Municipio guardado: {institution.sede.nombre}</p>
           {!replaceSeat && institution.ubicacion_heredada &&
             <p>Ubicación histórica: {institution.ubicacion_heredada}</p>}
           <label className="institution-toggle">

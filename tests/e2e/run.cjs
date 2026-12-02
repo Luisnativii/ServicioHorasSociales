@@ -60,6 +60,20 @@ async function journey(browser, withReports) {
   const org = 'Institución E2E80 ' + run;
   const title = 'Proyecto E2E80 ' + run;
   const carnet = '08' + run.slice(-6);
+  stage = 'mapa y municipios históricos';
+  await page.goto('/catalogos/territorial');
+  const departmentMap = page.getByRole('group', { name: 'Mapa de departamentos de El Salvador' });
+  await departmentMap.getByRole('button', { name: 'La Libertad', exact: true }).press('Enter');
+  await heading(page, 'La Libertad');
+  await page.getByLabel('Buscar municipio', { exact: true }).fill('santa tecla');
+  await page.getByRole('link', { name: /Santa Tecla/ }).waitFor();
+  assert.equal(await page.getByText('La Libertad Sur', { exact: true }).count(), 0);
+  if (withReports) {
+    await page.getByRole('link', { name: /Santa Tecla/ }).click();
+    await page.waitForURL(url => url.searchParams.has('municipio_historico_id'));
+    await heading(page, 'Resumen de actividad');
+  }
+
   stage = 'alta de institución';
   await page.goto('/instituciones');
   await button(page, 'Nueva institución').click();
@@ -74,15 +88,16 @@ async function journey(browser, withReports) {
   await projectPanel.getByLabel('Título', { exact: true }).fill(title);
   await projectPanel.getByLabel('Descripción', { exact: true }).fill('Datos sintéticos de la prueba integral');
   await projectPanel.locator('select').first().selectOption({ label: org });
-  await selectAny(projectPanel.getByLabel('Departamento', { exact: true }));
-  await selectAny(projectPanel.getByLabel('Municipio', { exact: true }));
-  await selectAny(projectPanel.getByLabel('Distrito', { exact: true }));
+  await projectPanel.getByLabel('Departamento', { exact: true }).selectOption({ label: 'La Libertad' });
+  await projectPanel.getByLabel('Municipio', { exact: true }).selectOption({ label: 'Santa Tecla' });
+  assert.equal(await projectPanel.getByLabel('Distrito', { exact: true }).count(), 0);
   await selectAny(projectPanel.locator('select[name=tipo_id]'));
   await selectAny(projectPanel.locator('select[name=area_id]'));
   await selectAny(projectPanel.locator('select[name=modalidad_id]'));
   await projectPanel.getByLabel('Nombre', { exact: true }).fill('Responsable de prueba integral');
   await button(page, 'Guardar').click();
   await heading(page, title);
+  await page.getByText('La Libertad · Santa Tecla', { exact: true }).waitFor();
   const projectURL = page.url();
 
   stage = 'alta de expediente';

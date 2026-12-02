@@ -74,6 +74,9 @@ func activity(repo *reportes.Repository, export bool) http.HandlerFunc {
 
 func parseActivityFilters(query url.Values, export bool) (reportes.Filter, string) {
 	var f reportes.Filter
+	if query.Has("distrito_id") && query.Has("municipio_historico_id") {
+		return f, "municipio_historico_id"
+	}
 	for name, values := range query {
 		if name == "area_id" {
 			if len(values) > 50 {
@@ -114,13 +117,13 @@ func parseActivityFilters(query url.Values, export bool) (reportes.Filter, strin
 			default:
 				return f, name
 			}
-		case "departamento_id", "municipio_id", "distrito_id", "carrera_id", "tipo_id":
+		case "departamento_id", "municipio_id", "distrito_id", "municipio_historico_id", "carrera_id", "tipo_id":
 			id, err := catalogoUUID(value)
 			if err != nil {
 				return f, name
 			}
 			targets := map[string]*string{"departamento_id": &f.Department, "municipio_id": &f.Municipality,
-				"distrito_id": &f.District, "carrera_id": &f.Career, "tipo_id": &f.Type}
+				"distrito_id": &f.District, "municipio_historico_id": &f.District, "carrera_id": &f.Career, "tipo_id": &f.Type}
 			*targets[name] = id.String()
 		default:
 			return f, name

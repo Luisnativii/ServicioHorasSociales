@@ -17,6 +17,7 @@ type listarTerritorio func(context.Context, int, int64, pgtype.UUID) ([]catalogo
 func CatalogoTerritorialRoutes(repo *catalogos.TerritorioRepository) func(chi.Router) {
 	return func(r chi.Router) {
 		r.Get("/catalogos/departamentos", listadoTerritorial("", repo.ListDepartamentos))
+		r.Get("/catalogos/municipios-historicos", listadoTerritorial("departamento_id", repo.ListMunicipiosHistoricos))
 		r.Get("/catalogos/municipios", listadoTerritorial("departamento_id", repo.ListMunicipios))
 		r.Get("/catalogos/distritos", listadoTerritorial("municipio_id", repo.ListDistritos))
 	}

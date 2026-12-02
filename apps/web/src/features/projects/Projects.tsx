@@ -17,15 +17,15 @@ type Project = {
   id: string; titulo: string; descripcion: string; estado: string; naturaleza: string; cupo: number | null;
   cerrado_por: string | null; motivo_cierre: string | null;
   fecha_inicio: string | null; fecha_cierre: string | null; correlativo_css: string | null;
-  institucion_id: string; institucion: string; sede: string | null; distrito_id: string | null;
-  distrito: string | null; ubicacion_heredada: string | null; area_css: string | null;
+  institucion_id: string; institucion: string; sede: string | null; sede_departamento?: string | null; distrito_id: string | null;
+  distrito: string | null; departamento?: string | null; ubicacion_heredada: string | null; area_css: string | null;
   tipo_id: string | null; tipo: string | null; area_id: string | null; area: string | null;
   modalidad_id: string | null; modalidad: string | null; responsable: Contact | null;
 };
 type Page = { proyectos: Project[]; pagina: { total: number } };
 const base = '/api/v1/proyectos';
 const size = 25;
-const emptyTerritory = { departmentId: '', municipalityId: '', districtId: '' };
+const emptyTerritory = { departmentId: '', municipalityId: '' };
 const catalogFields = [
   { id: 'tipo_id', name: 'tipo', label: 'Tipo de proyecto', kind: 'tipos-proyecto' },
   { id: 'area_id', name: 'area', label: 'Área', kind: 'areas' },
@@ -55,6 +55,7 @@ function message(error: Error) {
     if (error.status === 404) return 'El proyecto no está disponible.';
     if (error.status === 409) return 'Ya existe un proyecto con ese título en la institución.';
     if (error.field === 'escritura_core') return 'La edición de proyectos todavía no está habilitada en este entorno.';
+    if (error.field === 'distrito_id') return 'Selecciona un municipio válido para la ejecución.';
     if (error.status === 400) return `Revisa el campo ${error.field?.replaceAll('_', ' ') ?? 'indicado'}.`;
   }
   return 'No se pudo completar la operación. Intenta de nuevo.';
@@ -76,8 +77,8 @@ function CatalogSelect({ item, project }: { item: typeof catalogFields[number]; 
 
 function ProjectForm({ project, saved, cancel }: { project?: Project; saved: (p: Project) => void; cancel: () => void }) {
   const [selected, select] = useState(project?.institucion_id ?? '');
-  const [district, setDistrict] = useState(emptyTerritory);
-  const [changeDistrict, setChangeDistrict] = useState(!project?.distrito_id);
+  const [territory, setTerritory] = useState(emptyTerritory);
+  const [changeTerritory, setChangeTerritory] = useState(!project?.distrito_id);
   const [error, setError] = useState('');
   const orgs = useQuery({ queryKey: ['project-institutions'], queryFn: ({ signal }) => institutions(signal) });
   const org = orgs.data?.find(item => item.id === selected);
@@ -91,8 +92,8 @@ function ProjectForm({ project, saved, cancel }: { project?: Project; saved: (p:
     if (save.isPending) return;
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) ?? '').trim();
-    const distrito_id = changeDistrict ? district.districtId : project?.distrito_id;
-    if (!distrito_id) { setError('Selecciona el distrito de ejecución.'); return; }
+    const distrito_id = changeTerritory ? territory.municipalityId : project?.distrito_id;
+    if (!distrito_id) { setError('Selecciona el municipio de ejecución.'); return; }
     setError('');
     save.mutate({
       titulo: value('titulo'), descripcion: value('descripcion'), institucion_id: selected, distrito_id,
@@ -114,10 +115,10 @@ function ProjectForm({ project, saved, cancel }: { project?: Project; saved: (p:
         </select>
       </label>}
       {orgs.isError && !project && <p role="alert">No se pudieron cargar las instituciones.</p>}
-      <p>Sede institucional: {org?.sede?.nombre ?? project?.sede ?? 'Sin identificar'}</p>
+      <p>Sede institucional: {[org?.sede?.departamento ?? project?.sede_departamento, org?.sede?.nombre ?? project?.sede].filter(Boolean).join(' · ') || 'Sin identificar'}</p>
       <fieldset><legend>Lugar de ejecución</legend>
-        {project?.distrito_id && <label><input type="checkbox" checked={changeDistrict} onChange={event => setChangeDistrict(event.target.checked)} /> Cambiar distrito guardado ({project.distrito})</label>}
-        {changeDistrict && <TerritorySelector value={district} onChange={setDistrict} historicalName={project?.ubicacion_heredada} />}
+        {project?.distrito_id && <label><input type="checkbox" checked={changeTerritory} onChange={event => setChangeTerritory(event.target.checked)} /> Cambiar municipio guardado ({project.distrito})</label>}
+        {changeTerritory && <TerritorySelector value={territory} onChange={setTerritory} historicalName={project?.ubicacion_heredada} />}
       </fieldset>
       <label>Naturaleza <select name="naturaleza" defaultValue={project?.naturaleza ?? 'EXTERNA'}><option>EXTERNA</option><option>INTERNA</option></select></label>
       <label>Fecha de inicio <input name="fecha_inicio" type="date" defaultValue={project?.fecha_inicio ?? ''} /></label>
@@ -168,7 +169,7 @@ function Detail({ project, edit }: { project: Project; edit: () => void }) {
       <dl className="project-summary">
         <div><dt>Horas acreditadas como</dt><dd>{project.naturaleza === 'INTERNA' ? 'Internas' : 'Externas'}</dd></div>
         <div><dt>Cupo solicitado</dt><dd>{project.cupo ?? 'Sin definir'}</dd></div>
-        <div><dt>Distrito de ejecución</dt><dd>{project.distrito ?? 'Sin identificar'}</dd></div>
+        <div><dt>Municipio de ejecución</dt><dd>{[project.departamento, project.distrito].filter(Boolean).join(' · ') || 'Sin identificar'}</dd></div>
         <div><dt>Inicio</dt><dd>{project.fecha_inicio ? projectDate.format(new Date(project.fecha_inicio)) : 'Sin fecha'}</dd></div>
       </dl>
       {classification.length > 0 && <ul className="project-tags" aria-label="Clasificación del proyecto">
@@ -181,7 +182,7 @@ function Detail({ project, edit }: { project: Project; edit: () => void }) {
         <h3>Institución y contacto</h3>
         <Link className="project-organization" to={organization}>Ver ficha de la institución</Link>
         <Facts items={[
-          ['Sede institucional', project.sede], ['Responsable', project.responsable?.nombre],
+          ['Sede institucional', [project.sede_departamento, project.sede].filter(Boolean).join(' · ') || null], ['Responsable', project.responsable?.nombre],
           ['Correo', project.responsable?.correo], ['Teléfono', project.responsable?.telefono],
           ['Extensión', project.responsable?.extension],
         ]} />

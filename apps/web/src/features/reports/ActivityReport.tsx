@@ -25,7 +25,7 @@ type Option = { id: string; nombre: string };
 const size = 25;
 const reportDay = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'America/El_Salvador' });
 const displayDate = new Intl.DateTimeFormat('es-SV', { dateStyle: 'medium', timeZone: 'UTC' });
-const filterNames = ['desde', 'hasta', 'estado', 'departamento_id', 'municipio_id', 'distrito_id', 'carrera_id', 'tipo_id', 'area_id'];
+const filterNames = ['desde', 'hasta', 'estado', 'departamento_id', 'municipio_id', 'distrito_id', 'municipio_historico_id', 'carrera_id', 'tipo_id', 'area_id'];
 
 async function options(kind: 'carreras' | 'tipos-proyecto' | 'areas', signal: AbortSignal) {
   const found: Option[] = [];
@@ -69,17 +69,18 @@ function Filters({ current, apply, clear }: {
 }) {
   const [territory, setTerritory] = useState<TerritorySelection>({
     departmentId: current.get('departamento_id') ?? '',
-    municipalityId: current.get('municipio_id') ?? '',
-    districtId: current.get('distrito_id') ?? '',
+    municipalityId: current.get('municipio_historico_id') ?? current.get('distrito_id') ?? '',
   });
+  const [legacyMunicipality, setLegacyMunicipality] = useState(current.get('municipio_id'));
+
   const [error, setError] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = new URLSearchParams();
     for (const [key, value] of new FormData(event.currentTarget)) if (value) next.append(key, String(value));
     if (territory.departmentId) next.set('departamento_id', territory.departmentId);
-    if (territory.municipalityId) next.set('municipio_id', territory.municipalityId);
-    if (territory.districtId) next.set('distrito_id', territory.districtId);
+    if (territory.municipalityId) next.set('municipio_historico_id', territory.municipalityId);
+    if (legacyMunicipality) next.set('municipio_id', legacyMunicipality);
     if (next.get('desde') && next.get('hasta') && next.get('desde')! > next.get('hasta')!) {
       setError('La fecha inicial debe ser anterior o igual a la final.');
       return;
@@ -100,7 +101,11 @@ function Filters({ current, apply, clear }: {
       <summary>Más filtros <span>Geografía, tipo y área</span></summary>
       <div className="report-advanced-fields">
         <fieldset><legend>Geografía vigente del proyecto</legend>
-        <TerritorySelector value={territory} onChange={setTerritory} />
+        <TerritorySelector value={territory} onChange={next => {
+          setLegacyMunicipality(null);
+          setTerritory(next);
+        }} />
+        {legacyMunicipality && <p className="territory-note">Hay un filtro territorial guardado. Selecciona una ubicación para reemplazarlo.</p>}
       </fieldset>
       <FilterSelect field="tipo_id" label="Tipo histórico" kind="tipos-proyecto" selected={current.getAll('tipo_id')} />
       <FilterSelect field="area_id" label="Áreas históricas" kind="areas" selected={current.getAll('area_id')} />
@@ -174,7 +179,7 @@ export default function ActivityReport() {
   }
   function selectDepartment(department: string) {
     const updated = new URLSearchParams(filters);
-    for (const field of ['departamento_id', 'municipio_id', 'distrito_id']) updated.delete(field);
+    for (const field of ['departamento_id', 'municipio_id', 'distrito_id', 'municipio_historico_id']) updated.delete(field);
     if (department) updated.set('departamento_id', department);
     applyFilters(updated);
   }
@@ -224,7 +229,7 @@ export default function ActivityReport() {
           <td data-label="Horas">{row.horas} · {row.naturaleza}</td>
           <td data-label="Academia histórica">{row.carrera ?? 'Sin dato histórico'}{row.facultad && <small>{row.facultad}</small>}</td>
           <td data-label="Clasificación histórica">{row.tipo ?? 'Sin dato histórico'} · {row.area ?? 'Sin dato histórico'}{row.area_css && <small>Área CSS original: {row.area_css}</small>}</td>
-          <td data-label="Referencias vigentes">{row.distrito ?? 'Sin distrito'} · {projectStates[row.estado] ?? row.estado}</td>
+          <td data-label="Referencias vigentes">{row.distrito ?? 'Sin municipio'} · {projectStates[row.estado] ?? row.estado}</td>
         </tr>)}</tbody>
       </table></div> : <QueryNotice state="empty">No hay movimientos para los filtros aplicados.</QueryNotice>}
       <Pagination page={page} pages={pages} total={data.pagina.total} label="Páginas del informe" singular="movimiento" plural="movimientos" change={changePage} />

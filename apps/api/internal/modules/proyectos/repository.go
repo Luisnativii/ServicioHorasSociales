@@ -46,13 +46,18 @@ SELECT jsonb_build_object(
   'naturaleza',p.naturaleza,'estado',p.estado,'fecha_inicio',p.fecha_inicio,'fecha_cierre',p.fecha_cierre,
   'cerrado_en',c.cerrada_en,'cerrado_por',c.actor_id,'motivo_cierre',c.motivo,
   'cupo',p.cupos,'area_css',p.atributos->>'area_css','ubicacion_heredada',p.ubicacion,
-  'institucion_id',i.id,'institucion',i.nombre,'sede',sede.nombre,'distrito_id',p.district_id,'distrito',d.nombre,
+  'institucion_id',i.id,'institucion',i.nombre,'sede',sede.nombre,'sede_departamento',sd.nombre,
+  'distrito_id',p.district_id,'distrito',d.nombre,'departamento',dep.nombre,
   'tipo_id',t.id,'tipo',t.nombre,'area_id',a.id,'area',a.nombre,'modalidad_id',m.id,'modalidad',m.nombre,
   'responsable',CASE WHEN r.nombre IS NOT NULL THEN jsonb_build_object(
     'nombre',r.nombre,'correo',r.correo,'telefono',r.telefono,'extension',r.extension) END)
 FROM public.projects p JOIN public.institutions i ON i.id=p.institution_id
 LEFT JOIN public.geo_districts sede ON sede.id=i.district_id
+LEFT JOIN public.geo_municipalities sm ON sm.id=sede.municipality_id
+LEFT JOIN public.geo_departments sd ON sd.id=sm.department_id
 LEFT JOIN public.geo_districts d ON d.id=p.district_id
+LEFT JOIN public.geo_municipalities dm ON dm.id=d.municipality_id
+LEFT JOIN public.geo_departments dep ON dep.id=dm.department_id
 LEFT JOIN LATERAL (
   SELECT tipo_id, area_id, modalidad_id FROM horas_sociales.proyecto_clasificacion
   WHERE proyecto_id=p.id ORDER BY vigente_desde DESC LIMIT 1
