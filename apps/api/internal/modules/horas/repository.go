@@ -17,6 +17,7 @@ var (
 )
 
 const Goal = 300
+const ExportLimit = 5000
 
 type Movement struct {
 	ID          string    `json:"id"`
@@ -56,57 +57,94 @@ type Repository struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-func (r *Repository) List(ctx context.Context, student pgtype.UUID, limit int, offset int64) ([]Movement, Progress, int64, error) {
+type Month struct {
+	Period   string `json:"periodo"`
+	Internal int64  `json:"internas"`
+	External int64  `json:"externas"`
+}
+
+type Profile struct {
+	Carnet, Name, Career, Faculty, Email string
+	Active                               bool
+}
+
+type Ledger struct {
+	Profile  Profile
+	Items    []Movement
+	Progress Progress
+	Monthly  []Month
+	Total    int64
+}
+
+func (r *Repository) List(ctx context.Context, student pgtype.UUID, pageSize int, offset int64, export bool) (Ledger, error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, Progress{}, 0, err
+		return Ledger{}, err
 	}
 	defer tx.Rollback(ctx)
-	var exists bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM public.students WHERE id=$1)`, student).Scan(&exists); err != nil {
-		return nil, Progress{}, 0, err
-	}
-	if !exists {
-		return nil, Progress{}, 0, pgx.ErrNoRows
+	result := Ledger{Items: make([]Movement, 0), Monthly: make([]Month, 0)}
+	p := &result.Profile
+	err = tx.QueryRow(ctx, `SELECT s.carnet,s.nombre_completo,c.nombre,f.nombre,s.correo_institucional::text,s.activo
+		FROM public.students s JOIN public.careers c ON c.id=s.career_id
+		JOIN public.faculties f ON f.id=c.faculty_id WHERE s.id=$1`, student).
+		Scan(&p.Carnet, &p.Name, &p.Career, &p.Faculty, &p.Email, &p.Active)
+	if err != nil {
+		return Ledger{}, err
 	}
 
-	var progress Progress
-	var count int64
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='INTERNA'),0),
+	rows, err := tx.Query(ctx, `SELECT to_char(h.fecha_horas,'YYYY-MM') AS periodo,
+		coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='INTERNA'),0),
 		coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='EXTERNA'),0),count(*)
 		FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
-		WHERE e.student_id=$1`, student).Scan(&progress.Internal, &progress.External, &count)
+		WHERE e.student_id=$1 GROUP BY 1 ORDER BY 1`, student)
 	if err != nil {
-		return nil, Progress{}, 0, err
+		return Ledger{}, err
 	}
-	progress.Goal = Goal
-	progress.InternalMissing = max(Goal-progress.Internal, 0)
-	progress.ExternalMissing = max(Goal-progress.External, 0)
+	for rows.Next() {
+		var month Month
+		var count int64
+		if err = rows.Scan(&month.Period, &month.Internal, &month.External, &count); err != nil {
+			rows.Close()
+			return Ledger{}, err
+		}
+		result.Total += count
+		result.Progress.Internal += month.Internal
+		result.Progress.External += month.External
+		result.Monthly = append(result.Monthly, month)
+	}
+	if err = rows.Err(); err != nil {
+		return Ledger{}, err
+	}
+	result.Progress.Goal = Goal
+	result.Progress.InternalMissing = max(Goal-result.Progress.Internal, 0)
+	result.Progress.ExternalMissing = max(Goal-result.Progress.External, 0)
+	if export && result.Total > ExportLimit {
+		return result, tx.Commit(ctx)
+	}
 
-	rows, err := tx.Query(ctx, `SELECT h.id::text,p.id::text,p.titulo,h.horas,h.naturaleza,h.fecha_horas::text,h.registrado_en,
+	rows, err = tx.Query(ctx, `SELECT h.id::text,p.id::text,p.titulo,h.horas,h.naturaleza,h.fecha_horas::text,h.registrado_en,
 		h.origen,coalesce(h.concepto,h.descripcion),a.administrador_id::text,h.registrado_por::text
 		FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
 		JOIN public.projects p ON p.id=e.project_id
 		LEFT JOIN horas_sociales.autor_movimiento a ON a.movimiento_id=h.id
-		WHERE e.student_id=$1 ORDER BY h.fecha_horas DESC,h.registrado_en DESC,h.id LIMIT $2 OFFSET $3`, student, limit, offset)
+		WHERE e.student_id=$1 ORDER BY h.fecha_horas DESC,h.registrado_en DESC,h.id LIMIT $2 OFFSET $3`, student, pageSize, offset)
 	if err != nil {
-		return nil, Progress{}, 0, err
+		return Ledger{}, err
 	}
-	items := make([]Movement, 0)
 	for rows.Next() {
 		var item Movement
 		err = rows.Scan(&item.ID, &item.ProjectID, &item.Project, &item.Hours, &item.Nature, &item.Date, &item.Recorded,
 			&item.Origin, &item.Concept, &item.PortalActor, &item.CoreActor)
 		if err != nil {
 			rows.Close()
-			return nil, Progress{}, 0, err
+			return Ledger{}, err
 		}
-		items = append(items, item)
+		result.Items = append(result.Items, item)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, Progress{}, 0, err
+		return Ledger{}, err
 	}
-	return items, progress, count, tx.Commit(ctx)
+	return result, tx.Commit(ctx)
 }
 
 func (r *Repository) Register(ctx context.Context, project, enrollment, actor pgtype.UUID, credit Credit) (Receipt, error) {

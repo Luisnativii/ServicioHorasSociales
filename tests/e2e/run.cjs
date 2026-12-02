@@ -117,6 +117,18 @@ async function journey(browser, withReports) {
   await page.getByText('7 de 300 · 293 pendientes', { exact: true }).waitFor();
   if (mobile) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  stage = 'gráfica y descarga individual';
+  await heading(page, 'Horas por mes');
+  const studentDownload = page.waitForEvent('download');
+  await button(page, 'Descargar Excel del estudiante').click();
+  const studentFile = await studentDownload;
+  assert.equal(studentFile.suggestedFilename(), 'resumen-horas-' + carnet + '.xlsx');
+  const studentArchive = await studentFile.path();
+  const studentStrings = execFileSync('unzip', ['-p', studentArchive, 'xl/sharedStrings.xml'], { encoding: 'utf8' });
+  assert.ok(studentStrings.includes(carnet));
+  assert.ok(studentStrings.includes(title));
+  assert.ok(execFileSync('unzip', ['-p', studentArchive, 'xl/charts/chart1.xml'], { encoding: 'utf8' }).includes('Horas acreditadas por mes'));
+
   stage = 'retiro y cierre';
   await button(page, 'Retirar estudiante').click();
   dialog = page.getByRole('dialog');
@@ -157,10 +169,10 @@ async function journey(browser, withReports) {
     const download = await downloaded;
     const archive = await download.path();
     const summary = execFileSync('unzip', ['-p', archive, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' });
-    const movements = execFileSync('unzip', ['-p', archive, 'xl/worksheets/sheet2.xml'], { encoding: 'utf8' });
+    const movements = execFileSync('unzip', ['-p', archive, 'xl/sharedStrings.xml'], { encoding: 'utf8' });
     assert.ok(movements.includes(carnet));
     assert.ok(movements.includes(title));
-    assert.ok(summary.includes(`<c r="B6" t="n"><v>${resumen.externas}</v></c>`));
+    assert.match(summary, new RegExp(`<c r="B32"[^>]*><v>${resumen.externas}</v></c>`));
   }
 
   stage = 'cierre de sesión';

@@ -808,13 +808,15 @@ button:disabled { opacity: .54; cursor: default; }
   .desktop-report-periods .shell-secondary[aria-pressed="true"] { background: var(--tint); color: var(--accent); border-color: var(--accent); }
 }
 
-.report-page {
+.report-page, .hours-panel {
   --report-internal: light-dark(#246182, #83beda);
   --report-external: light-dark(#9a573e, #dc9b78);
+  --report-block: light-dark(#f4f7f7, #1b2b39);
+}
+.report-page {
   --report-complete: light-dark(#257958, #7fcea9);
   --report-inactive: light-dark(#865b20, #dcaf69);
   --report-zero: light-dark(#64798a, #8b9dae);
-  --report-block: light-dark(#f4f7f7, #1b2b39);
 }
 .report-page .page-heading { align-items: flex-start; }
 .report-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -995,3 +997,9 @@ button:disabled { opacity: .54; cursor: default; }
   .report-filters:not(:has(details[open], [role="alert"])) > details { grid-column: 1 / 3; border: 0; }
   .report-filters:not(:has(details[open], [role="alert"])) > .institution-actions { grid-column: 3 / -1; }
 }
+
+.hours-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.hours-header-actions .shell-text-link { margin: 0; }
+.hours-monthly { margin-block: 16px; padding: 16px; border: 1px solid var(--rule); border-radius: var(--radius); }
+.hours-monthly h4 { font-size: 17px; font-weight: 675; }
+.hours-monthly header p, .hours-origin-note { font-size: 13px; color: var(--muted); margin-block: 4px 12px; }

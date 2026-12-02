@@ -75,10 +75,11 @@ type Department struct {
 }
 
 type Report struct {
-	Analytics Analytics `json:"analitica"`
-	Summary   Summary   `json:"resumen"`
-	Rows      []Row     `json:"movimientos"`
-	Total     int64     `json:"total"`
+	Analytics    Analytics `json:"analitica"`
+	Summary      Summary   `json:"resumen"`
+	Rows         []Row     `json:"movimientos"`
+	Total        int64     `json:"total"`
+	ExportFilter Filter    `json:"-"`
 }
 
 type Repository struct{ pool *pgxpool.Pool }
@@ -296,5 +297,25 @@ func (r *Repository) Query(ctx context.Context, f Filter, limit int, offset int6
 	if err = rows.Err(); err != nil {
 		return Report{}, err
 	}
+	if export {
+		report.ExportFilter = f
+		if err = labelFilters(ctx, tx, &report.ExportFilter); err != nil {
+			return Report{}, err
+		}
+	}
 	return report, tx.Commit(ctx)
+}
+
+func labelFilters(ctx context.Context, tx pgx.Tx, f *Filter) error {
+	return tx.QueryRow(ctx, `
+	SELECT coalesce((SELECT nombre FROM public.geo_departments WHERE id=nullif($1,'')::uuid),$1),
+	       coalesce((SELECT nombre FROM public.geo_municipalities WHERE id=nullif($2,'')::uuid),$2),
+	       coalesce((SELECT nombre FROM public.geo_districts WHERE id=nullif($3,'')::uuid),$3),
+	       coalesce((SELECT nombre FROM public.careers WHERE id=nullif($4,'')::uuid),$4),
+	       coalesce((SELECT nombre FROM horas_sociales.tipo_proyecto WHERE id=nullif($5,'')::uuid),$5),
+	       ARRAY(SELECT coalesce(a.nombre,v.id) FROM unnest($6::text[]) WITH ORDINALITY v(id, pos)
+	             LEFT JOIN horas_sociales.area a ON a.id=v.id::uuid
+	             GROUP BY coalesce(a.nombre,v.id) ORDER BY min(v.pos))
+	`, f.Department, f.Municipality, f.District, f.Career, f.Type, f.Areas).
+		Scan(&f.Department, &f.Municipality, &f.District, &f.Career, &f.Type, &f.Areas)
 }

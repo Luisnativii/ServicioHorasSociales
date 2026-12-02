@@ -97,6 +97,7 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 		Movimientos []horas.Movement
 		Avance      horas.Progress
 		Pagina      paginaCatalogo
+		Meses       []horas.Month
 	}
 	read := func(url string) {
 		t.Helper()
@@ -117,6 +118,24 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	if len(page.Movimientos) != 1 || page.Movimientos[0].Origin != "IMPORTACION" || page.Movimientos[0].Nature != "EXTERNA" {
 		t.Fatalf("histórico inesperado: %+v", page)
 	}
+	var sumInternal, sumExternal int64
+	for _, month := range page.Meses {
+		sumInternal += month.Internal
+		sumExternal += month.External
+	}
+	if sumInternal != 350 || sumExternal != 20 {
+		t.Fatalf("la gráfica debe incluir las dos páginas: %+v", page.Meses)
+	}
+	export := call("GET", ledger+".xlsx", "", false)
+	check(export, 200, "")
+	book := readXLSX(t, export.Body.Bytes(), true)
+	assertCells(t, book, "Resumen", map[string]string{"A6": "350", "C6": "20", "E6": "370", "G6": "1", "D12": "280"})
+	assertCells(t, book, "Movimientos", map[string]string{"D6": "350", "F6": "Manual", "D7": "20", "F7": "Importación", "A8": ""})
+	check(call("GET", ledger+".xlsx?page=1", "", false), 400, "")
+	unauthenticated := httptest.NewRecorder()
+	router.ServeHTTP(unauthenticated, httptest.NewRequest("GET", origin+ledger+".xlsx", nil))
+	check(unauthenticated, 401, "")
+
 	closeBody := `{"accion":"cancelar","fecha_cierre":"` + today + `","motivo":"Cierre sintético"}`
 	check(call("POST", project1+"/cierre", closeBody, true), 200, "")
 	check(call("POST", endpoint1, input("350", today, key), true), 200, "")

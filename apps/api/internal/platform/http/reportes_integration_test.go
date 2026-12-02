@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xuri/excelize/v2"
 
 	"horas-sociales/api/internal/modules/reportes"
 	"horas-sociales/api/internal/platform/auth"
@@ -102,37 +102,65 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 		w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("descarga inesperada: %d", w.Code)
 	}
-	z, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+	book := readXLSX(t, w.Body.Bytes(), true)
+	assertCells(t, book, "Resumen", map[string]string{
+		"A6": "600", "C6": "1", "E6": "2", "G6": "1", "B31": "300", "B32": "300", "B34": "3",
+	})
+	assertCells(t, book, "Movimientos", map[string]string{
+		"A6": "00007401", "B6": "=No ejecutar", "E6": "50", "C8": "=Proyecto sintético #74", "G7": "Sin dato histórico",
+	})
+	for _, cell := range []string{"A6", "B6", "C8"} {
+		if formula, err := book.GetCellFormula("Movimientos", cell); err != nil || formula != "" {
+			t.Fatalf("texto interpretado como fórmula en %s: %q, %v", cell, formula, err)
+		}
+	}
+
+	w = request(path+".xlsx"+filter+"&area_id="+area, true)
+	if w.Code != 200 {
+		t.Fatalf("Excel filtrado inesperado: %d %s", w.Code, w.Body.String())
+	}
+	filtered := readXLSX(t, w.Body.Bytes(), true)
+	assertCells(t, filtered, "Resumen", map[string]string{"A6": "300", "B40": "Área sintética A #50"})
+	assertCells(t, filtered, "Movimientos", map[string]string{"A6": "00007401", "E6": "300", "A7": ""})
+
+	w = request(path+".xlsx?desde=2020-01-01&hasta=2020-01-01", true)
+	if w.Code != 200 {
+		t.Fatalf("Excel vacío inesperado: %d %s", w.Code, w.Body.String())
+	}
+	empty := readXLSX(t, w.Body.Bytes(), false)
+	assertCells(t, empty, "Resumen", map[string]string{"A6": "0"})
+	assertCells(t, empty, "Movimientos", map[string]string{"A5": "Carnet", "A6": ""})
+}
+
+func readXLSX(t *testing.T, data []byte, hasCharts bool) *excelize.File {
+	t.Helper()
+	b, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	load := func(file string) string {
-		t.Helper()
-		part, err := z.Open(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer part.Close()
-		data, err := io.ReadAll(part)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
+	t.Cleanup(func() { _ = b.Close() })
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	detail, summary := load("xl/worksheets/sheet2.xml"), load("xl/worksheets/sheet1.xml")
-	for _, fragment := range []string{`r="A2" t="inlineStr"><is><t xml:space="preserve">00007401`,
-		`r="E2" t="n"><v>50</v>`, ">=No ejecutar</t>", ">=Proyecto sintético #74</t>", "Sin dato histórico"} {
-		if !strings.Contains(detail, fragment) {
-			t.Errorf("falta %q en el Excel", fragment)
+	charts := 0
+	for _, file := range archive.File {
+		if strings.HasPrefix(file.Name, "xl/charts/chart") && strings.HasSuffix(file.Name, ".xml") {
+			charts++
 		}
 	}
-	if strings.Contains(detail, "<f>") {
-		t.Fatal("un valor de texto se escribió como fórmula")
+	if (hasCharts && charts != 2) || (!hasCharts && charts != 0) {
+		t.Fatalf("cantidad inesperada de gráficos nativos: %d", charts)
 	}
-	for _, fragment := range []string{`r="B2" t="n"><v>1</v>`, `r="B3" t="n"><v>2</v>`,
-		`r="B5" t="n"><v>300</v>`, `r="B6" t="n"><v>300</v>`, `r="B7" t="n"><v>1</v>`} {
-		if !strings.Contains(summary, fragment) {
-			t.Errorf("resumen de dashboard y Excel difieren: %s", fragment)
+	return b
+}
+
+func assertCells(t *testing.T, b *excelize.File, sheet string, want map[string]string) {
+	t.Helper()
+	for address, expected := range want {
+		actual, err := b.GetCellValue(sheet, address, excelize.Options{RawCellValue: true})
+		if err != nil || actual != expected {
+			t.Errorf("%s!%s = %q, esperado %q, error: %v", sheet, address, actual, expected, err)
 		}
 	}
 }

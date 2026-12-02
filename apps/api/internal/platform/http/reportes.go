@@ -61,15 +61,19 @@ func activity(repo *reportes.Repository, export bool) http.HandlerFunc {
 			return
 		}
 		var content bytes.Buffer
-		if err = reportes.WriteXLSX(&content, result, filter); err != nil {
+		if err = reportes.WriteXLSX(&content, result, result.ExportFilter); err != nil {
 			WriteError(w, r, "internal_error")
 			return
 		}
-		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-		w.Header().Set("Content-Disposition", `attachment; filename="actividad-horas-sociales.xlsx"`)
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(content.Bytes())
+		writeXLSX(w, &content, "actividad-horas-sociales.xlsx")
 	}
+}
+
+func writeXLSX(w http.ResponseWriter, content *bytes.Buffer, filename string) {
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(content.Bytes())
 }
 
 func parseActivityFilters(query url.Values, export bool) (reportes.Filter, string) {

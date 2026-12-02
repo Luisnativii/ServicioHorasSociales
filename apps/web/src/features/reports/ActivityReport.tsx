@@ -1,3 +1,4 @@
+import { saveFile } from '../../lib/download';
 import Pagination from '../../components/Pagination';
 import QueryNotice from '../../components/QueryNotice';
 import OptionChecklist from '../../components/OptionChecklist';
@@ -140,14 +141,7 @@ export default function ActivityReport() {
   });
   const download = useMutation({
     mutationFn: (applied: string) => api.request<Blob>(`/api/v1/reportes/actividad.xlsx?${applied}`, { responseType: 'blob' }),
-    onSuccess: blob => {
-      const href = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = href;
-      link.download = 'actividad-horas-sociales.xlsx';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(href), 1000);
-    },
+    onSuccess: blob => saveFile(blob, 'actividad-horas-sociales.xlsx'),
   });
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.pagina.total ?? 0) / size));
