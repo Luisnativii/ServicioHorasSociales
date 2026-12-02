@@ -63,3 +63,11 @@ func listadoTerritorial(parametroPadre string, listar listarTerritorio) http.Han
 		}{lugares, paginaCatalogo{p.Page, p.PageSize, total}})
 	}
 }
+
+func territoryListID(values []string) (pgtype.UUID, bool) {
+	if len(values) != 1 {
+		return pgtype.UUID{}, false
+	}
+	id, err := catalogoUUID(values[0])
+	return id, err == nil
+}

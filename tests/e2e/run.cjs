@@ -66,18 +66,16 @@ async function journey(browser, withReports) {
   await departmentMap.getByRole('button', { name: 'La Libertad', exact: true }).press('Enter');
   await heading(page, 'La Libertad');
   await page.getByLabel('Buscar municipio', { exact: true }).fill('santa tecla');
-  await page.getByRole('link', { name: /Santa Tecla/ }).waitFor();
+  await button(page, 'Santa Tecla').waitFor();
+  await heading(page, 'Resultados en La Libertad');
   assert.equal(await page.getByText('La Libertad Sur', { exact: true }).count(), 0);
-  if (withReports) {
-    await page.getByRole('link', { name: /Santa Tecla/ }).click();
-    await page.waitForURL(url => url.searchParams.has('municipio_historico_id'));
-    await heading(page, 'Resumen de actividad');
-  }
 
   stage = 'alta de institución';
   await page.goto('/instituciones');
   await button(page, 'Nueva institución').click();
   await page.getByLabel('Nombre de la institución').fill(org);
+  await page.getByLabel('Departamento', { exact: true }).selectOption({ label: 'La Libertad' });
+  await page.getByLabel('Municipio', { exact: true }).selectOption({ label: 'Comasagua' });
   await button(page, 'Guardar institución').click();
   await heading(page, org);
 
@@ -99,6 +97,48 @@ async function journey(browser, withReports) {
   await heading(page, title);
   await page.getByText('La Libertad · Santa Tecla', { exact: true }).waitFor();
   const projectURL = page.url();
+
+  stage = 'resultados por departamento y municipio';
+  await page.goto('/catalogos/territorial');
+  await departmentMap.getByRole('button', { name: 'La Libertad', exact: true }).press('Enter');
+  const projectResults = page.getByRole('region', { name: 'Proyectos', exact: true });
+  const institutionResults = page.getByRole('region', { name: 'Instituciones', exact: true });
+  await projectResults.getByRole('link', { name: title, exact: true }).waitFor();
+  await institutionResults.getByRole('link', { name: org, exact: true }).waitFor();
+  await page.getByLabel('Buscar municipio', { exact: true }).fill('santa tecla');
+  const santaInstitutions = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/instituciones' && url.searchParams.has('municipio_historico_id');
+  });
+  await button(page, 'Santa Tecla').click();
+  await page.waitForURL(url => url.pathname === '/catalogos/territorial' && url.searchParams.has('municipio_historico_id'));
+  await heading(page, 'Resultados en La Libertad · Santa Tecla');
+  await projectResults.getByRole('link', { name: title, exact: true }).waitFor();
+  const institutionsAtSantaTecla = await santaInstitutions;
+  assert.equal(institutionsAtSantaTecla.status(), 200);
+  assert.ok(!(await institutionsAtSantaTecla.json()).instituciones.some(item => item.nombre === org));
+
+  await page.getByLabel('Buscar municipio', { exact: true }).fill('comasagua');
+  const comasaguaProjects = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/proyectos' && url.searchParams.has('municipio_historico_id');
+  });
+  await button(page, 'Comasagua').click();
+  await heading(page, 'Resultados en La Libertad · Comasagua');
+  await institutionResults.getByRole('link', { name: org, exact: true }).waitFor();
+  const projectsAtComasagua = await comasaguaProjects;
+  assert.equal(projectsAtComasagua.status(), 200);
+  assert.ok(!(await projectsAtComasagua.json()).proyectos.some(item => item.titulo === title));
+  await button(page, 'Todos los municipios').click();
+  await heading(page, 'Resultados en La Libertad');
+  await projectResults.getByRole('link', { name: title, exact: true }).waitFor();
+  await institutionResults.getByRole('link', { name: org, exact: true }).waitFor();
+  await page.getByLabel('Buscar proyectos o instituciones', { exact: true }).fill('Sin coincidencia E2E ' + run);
+  await button(page, 'Buscar').click();
+  await projectResults.getByText('No hay proyectos para esta selección.').waitFor();
+  await institutionResults.getByText('No hay instituciones para esta selección.').waitFor();
+  await button(page, 'Limpiar').click();
+  await projectResults.getByRole('link', { name: title, exact: true }).waitFor();
 
   stage = 'alta de expediente';
   await page.goto('/estudiantes');

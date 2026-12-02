@@ -100,6 +100,15 @@ func listarInstituciones(repo *instituciones.Repository) http.HandlerFunc {
 					filtros.Busqueda = strings.TrimSpace(values[0])
 					continue
 				}
+			case "departamento_id", "municipio_historico_id":
+				if id, valid := territoryListID(values); valid {
+					if key == "departamento_id" {
+						filtros.DepartamentoID = id
+					} else {
+						filtros.MunicipioID = id
+					}
+					continue
+				}
 			case "incluir_inactivas":
 				if len(values) == 1 && (values[0] == "true" || values[0] == "false") {
 					filtros.IncluirInactivas = values[0] == "true"
