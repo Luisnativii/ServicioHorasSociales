@@ -43,13 +43,22 @@ func listProjects(repo *proyectos.Repository) http.HandlerFunc {
 			WriteError(w, r, "bad_request")
 			return
 		}
-		areas := make([]string, 0)
+		filter := proyectos.ListFilter{Areas: make([]string, 0)}
 		for key, values := range q {
 			switch key {
 			case "page", "page_size":
 				continue
 			case "q", "estado":
 				if len(values) == 1 && textoClasificacionValido(values[0]) {
+					continue
+				}
+			case "departamento_id", "municipio_historico_id":
+				if id, valid := territoryListID(values); valid {
+					if key == "departamento_id" {
+						filter.Department = id
+					} else {
+						filter.Municipality = id
+					}
 					continue
 				}
 			case "institucion_id":
@@ -66,7 +75,7 @@ func listProjects(repo *proyectos.Repository) http.HandlerFunc {
 							writeFieldError(w, r, "bad_request", key)
 							return
 						}
-						areas = append(areas, id.String())
+						filter.Areas = append(filter.Areas, id.String())
 					}
 					continue
 				}
@@ -81,7 +90,8 @@ func listProjects(repo *proyectos.Repository) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		results, total, err := repo.List(ctx, strings.TrimSpace(q.Get("q")), strings.ToLower(q.Get("institucion_id")), q.Get("estado"), areas, p.PageSize, p.Offset)
+		filter.Query, filter.Institution, filter.State = strings.TrimSpace(q.Get("q")), strings.ToLower(q.Get("institucion_id")), q.Get("estado")
+		results, total, err := repo.List(ctx, filter, p.PageSize, p.Offset)
 		writeProject(w, r, http.StatusOK, struct {
 			Proyectos []json.RawMessage `json:"proyectos"`
 			Pagina    paginaCatalogo    `json:"pagina"`

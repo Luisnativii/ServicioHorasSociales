@@ -41,7 +41,7 @@ function InstitutionDetail({ institution, edit }: { institution: Institution; ed
     </header>
     <dl className="institution-facts">
       <div><dt>Código CSS</dt><dd>{institution.codigo_css ?? 'Sin código'}</dd></div>
-      <div><dt>Distrito de la sede</dt><dd>{institution.sede?.nombre ?? 'Sin identificar'}</dd></div>
+      <div><dt>Municipio de la sede</dt><dd>{[institution.sede?.departamento, institution.sede?.nombre].filter(Boolean).join(' · ') || 'Sin identificar'}</dd></div>
       {institution.ubicacion_heredada && <div><dt>Ubicación histórica</dt><dd>{institution.ubicacion_heredada}</dd></div>}
     </dl>
     <h3>Contacto principal</h3>

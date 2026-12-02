@@ -18,8 +18,9 @@ import (
 )
 
 type sedeInstitucion struct {
-	DistritoID string `json:"distrito_id"`
-	Nombre     string `json:"nombre"`
+	DistritoID   string `json:"distrito_id"`
+	Departamento string `json:"departamento,omitempty"`
+	Nombre       string `json:"nombre"`
 }
 
 type contactoInstitucion struct {
@@ -97,6 +98,15 @@ func listarInstituciones(repo *instituciones.Repository) http.HandlerFunc {
 			case "q":
 				if len(values) == 1 && textoClasificacionValido(values[0]) {
 					filtros.Busqueda = strings.TrimSpace(values[0])
+					continue
+				}
+			case "departamento_id", "municipio_historico_id":
+				if id, valid := territoryListID(values); valid {
+					if key == "departamento_id" {
+						filtros.DepartamentoID = id
+					} else {
+						filtros.MunicipioID = id
+					}
 					continue
 				}
 			case "incluir_inactivas":
@@ -206,7 +216,7 @@ func institucionDesdeModelo(item instituciones.Institucion) institucionRespuesta
 		Activo: item.Activo, UbicacionHeredada: item.UbicacionHeredada,
 	}
 	if item.Sede != nil {
-		res.Sede = &sedeInstitucion{item.Sede.DistritoID.String(), item.Sede.Nombre}
+		res.Sede = &sedeInstitucion{DistritoID: item.Sede.DistritoID.String(), Nombre: item.Sede.Nombre, Departamento: item.Sede.Departamento}
 	}
 	contacto := item.Contacto
 	if contacto.Nombre != nil || contacto.Correo != nil || contacto.Telefono != nil || contacto.Extension != nil {

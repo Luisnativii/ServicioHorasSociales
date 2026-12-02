@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -46,13 +47,18 @@ SELECT jsonb_build_object(
   'naturaleza',p.naturaleza,'estado',p.estado,'fecha_inicio',p.fecha_inicio,'fecha_cierre',p.fecha_cierre,
   'cerrado_en',c.cerrada_en,'cerrado_por',c.actor_id,'motivo_cierre',c.motivo,
   'cupo',p.cupos,'area_css',p.atributos->>'area_css','ubicacion_heredada',p.ubicacion,
-  'institucion_id',i.id,'institucion',i.nombre,'sede',sede.nombre,'distrito_id',p.district_id,'distrito',d.nombre,
+  'institucion_id',i.id,'institucion',i.nombre,'sede',sede.nombre,'sede_departamento',sd.nombre,
+  'distrito_id',p.district_id,'distrito',d.nombre,'departamento',dep.nombre,
   'tipo_id',t.id,'tipo',t.nombre,'area_id',a.id,'area',a.nombre,'modalidad_id',m.id,'modalidad',m.nombre,
   'responsable',CASE WHEN r.nombre IS NOT NULL THEN jsonb_build_object(
     'nombre',r.nombre,'correo',r.correo,'telefono',r.telefono,'extension',r.extension) END)
 FROM public.projects p JOIN public.institutions i ON i.id=p.institution_id
 LEFT JOIN public.geo_districts sede ON sede.id=i.district_id
+LEFT JOIN public.geo_municipalities sm ON sm.id=sede.municipality_id
+LEFT JOIN public.geo_departments sd ON sd.id=sm.department_id
 LEFT JOIN public.geo_districts d ON d.id=p.district_id
+LEFT JOIN public.geo_municipalities dm ON dm.id=d.municipality_id
+LEFT JOIN public.geo_departments dep ON dep.id=dm.department_id
 LEFT JOIN LATERAL (
   SELECT tipo_id, area_id, modalidad_id FROM horas_sociales.proyecto_clasificacion
   WHERE proyecto_id=p.id ORDER BY vigente_desde DESC LIMIT 1
@@ -69,17 +75,26 @@ func (r *Repository) Get(ctx context.Context, id string) (json.RawMessage, error
 	return result, err
 }
 
-func (r *Repository) List(ctx context.Context, q, institution, state string, areas []string, limit int, offset int64) ([]json.RawMessage, int64, error) {
+type ListFilter struct {
+	Query, Institution, State string
+	Areas                     []string
+	Department, Municipality  pgtype.UUID
+}
+
+func (r *Repository) List(ctx context.Context, filter ListFilter, limit int, offset int64) ([]json.RawMessage, int64, error) {
 	const where = ` WHERE ($1='' OR strpos(lower(p.titulo),lower($1))>0 OR strpos(lower(i.nombre),lower($1))>0
 	    OR strpos(coalesce(p.correlativo_css::text,''),$1)>0)
 	  AND ($2='' OR i.id::text=$2) AND ($3='' OR p.estado=$3)
-	  AND (cardinality($4::text[])=0 OR a.id::text=ANY($4::text[]))`
+	  AND (cardinality($4::text[])=0 OR a.id::text=ANY($4::text[]))
+	  AND ($5::uuid IS NULL OR dm.department_id=$5)
+	  AND ($6::uuid IS NULL OR p.district_id=$6)`
+	args := []any{filter.Query, filter.Institution, filter.State, filter.Areas, filter.Department, filter.Municipality}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, 0, err
 	}
 	defer tx.Rollback(ctx)
-	items, err := tx.Query(ctx, selectProject+where+` ORDER BY lower(p.titulo),p.id LIMIT $5 OFFSET $6`, q, institution, state, areas, limit, offset)
+	items, err := tx.Query(ctx, selectProject+where+` ORDER BY lower(p.titulo),p.id LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -88,7 +103,7 @@ func (r *Repository) List(ctx context.Context, q, institution, state string, are
 		return nil, 0, err
 	}
 	var total int64
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM (`+selectProject+where+`) filtrados`, q, institution, state, areas).Scan(&total)
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM (`+selectProject+where+`) filtrados`, args...).Scan(&total)
 	if err != nil {
 		return nil, 0, err
 	}

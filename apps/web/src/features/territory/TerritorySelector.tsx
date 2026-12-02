@@ -1,11 +1,9 @@
 import { useId } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { listTerritory, type TerritoryLevel } from './api';
+import { useTerritoryOptions } from './useTerritoryOptions';
 
 export type TerritorySelection = {
   departmentId: string;
   municipalityId: string;
-  districtId: string;
 };
 
 type TerritorySelectorProps = {
@@ -13,14 +11,6 @@ type TerritorySelectorProps = {
   onChange: (value: TerritorySelection) => void;
   historicalName?: string | null;
 };
-
-function useTerritoryOptions(level: TerritoryLevel, parentId = '', enabled = true) {
-  return useQuery({
-    queryKey: ['territory-catalog', level, parentId],
-    queryFn: ({ signal }) => listTerritory(level, parentId, signal),
-    enabled,
-  });
-}
 
 type TerritoryFieldProps = {
   label: string;
@@ -65,24 +55,17 @@ function TerritoryField({ label, value, onChange, query, prerequisite }: Territo
 export default function TerritorySelector({ value, onChange, historicalName }: TerritorySelectorProps) {
   const departments = useTerritoryOptions('departamentos');
   const departmentAvailable = departments.data?.some(place => place.id === value.departmentId) ?? false;
-  const municipalities = useTerritoryOptions('municipios', value.departmentId, departmentAvailable);
-  const municipalityAvailable = departmentAvailable &&
-    (municipalities.data?.some(place => place.id === value.municipalityId) ?? false);
-  const districts = useTerritoryOptions('distritos', value.municipalityId, municipalityAvailable);
+  const municipalities = useTerritoryOptions('municipios-historicos', value.departmentId, departmentAvailable);
 
   return <fieldset className="territory-selector">
     <legend>Ubicación territorial</legend>
     <div className="territory-fields">
       <TerritoryField label="Departamento" value={value.departmentId} query={departments}
-        onChange={departmentId => onChange({ departmentId, municipalityId: '', districtId: '' })} />
+        onChange={departmentId => onChange({ departmentId, municipalityId: '' })} />
       <TerritoryField label="Municipio" value={value.municipalityId} query={municipalities}
         prerequisite={departmentAvailable ? undefined : 'Selecciona un departamento disponible.'}
-        onChange={municipalityId => onChange({ ...value, municipalityId, districtId: '' })} />
-      <TerritoryField label="Distrito" value={value.districtId} query={districts}
-        prerequisite={municipalityAvailable ? undefined : 'Selecciona un municipio disponible.'}
-        onChange={districtId => onChange({ ...value, districtId })} />
+        onChange={municipalityId => onChange({ ...value, municipalityId })} />
     </div>
-    {!value.districtId && <p className="territory-note">Distrito sin identificar.</p>}
     {historicalName?.trim() && <p className="territory-note">Nombre histórico registrado: {historicalName}</p>}
   </fieldset>;
 }

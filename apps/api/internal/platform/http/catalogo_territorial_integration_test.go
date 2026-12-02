@@ -41,7 +41,7 @@ func TestCatalogoTerritorialPostgreSQL(t *testing.T) {
 		}
 		return respuesta.Lugares, respuesta.Pagina
 	}
-	for _, path := range []string{"/departamentos", "/municipios", "/distritos"} {
+	for _, path := range []string{"/departamentos", "/municipios", "/distritos", "/municipios-historicos"} {
 		request(path, "", 401)
 		request(path, "invalida", 401)
 	}
@@ -90,4 +90,39 @@ func TestCatalogoTerritorialPostgreSQL(t *testing.T) {
 	if vacios == nil || len(vacios) != 0 || pagina.Total != 0 {
 		t.Fatalf("se esperaban cero distritos para un UUID de otro nivel: %+v %+v", vacios, pagina)
 	}
+	departments, _ := listar("/departamentos")
+	var libertad string
+	for _, d := range departments {
+		if d.Codigo == "05" {
+			libertad = d.ID
+			break
+		}
+	}
+	traditional, _ := listar("/municipios-historicos?departamento_id=" + libertad)
+	var santaTecla string
+	for _, m := range traditional {
+		if m.PadreID == nil || *m.PadreID != libertad || m.Nombre == "La Libertad Sur" {
+			t.Fatalf("agrupación territorial inesperada: %+v", m)
+		}
+		if m.Nombre == "Santa Tecla" {
+			santaTecla = m.ID
+		}
+	}
+	if santaTecla == "" {
+		t.Fatal("falta La Libertad → Santa Tecla")
+	}
+	modern, _ := listar("/municipios?departamento_id=" + libertad)
+	for _, m := range modern {
+		if m.Nombre != "La Libertad Sur" {
+			continue
+		}
+		districts, _ := listar("/distritos?municipio_id=" + m.ID)
+		for _, d := range districts {
+			if d.Nombre == "Santa Tecla" && d.ID == santaTecla {
+				return
+			}
+		}
+	}
+	t.Fatal("la vista histórica debe conservar el UUID existente")
+
 }

@@ -123,7 +123,7 @@ function TerritoryMap({ departments, selected, select }: {
             <span>{location.nombre}</span><strong>{number.format(location[metric])}</strong>
           </button>
         </li>)}</ul> : <p>Sin movimientos con departamento vinculado.</p>}
-        {unlocated && <p>{number.format(unlocated[metric])} {unit} sin distrito vinculado.</p>}
+        {unlocated && <p>{number.format(unlocated[metric])} {unit} sin municipio vinculado.</p>}
         {selected && <button type="button" className="shell-secondary" onClick={() => select('')}>Quitar filtro territorial</button>}
       </div>
     </div>

@@ -36,6 +36,14 @@ func (r *TerritorioRepository) ListDistritos(ctx context.Context, limite int, of
 		FROM public.geo_districts WHERE municipality_id = $3`, limite, offset, municipio)
 }
 
+// ListMunicipiosHistoricos presents the former municipalities by department
+// using the existing district IDs that institutions and projects already store.
+func (r *TerritorioRepository) ListMunicipiosHistoricos(ctx context.Context, limite int, offset int64, departamento pgtype.UUID) ([]LugarTerritorial, int64, error) {
+	return r.listar(ctx, `SELECT d.id, d.codigo, d.nombre, m.department_id AS padre_id
+		FROM public.geo_districts d JOIN public.geo_municipalities m ON m.id=d.municipality_id
+		WHERE m.department_id=$3`, limite, offset, departamento)
+}
+
 func (r *TerritorioRepository) listar(ctx context.Context, seleccion string, limite int, offset int64, padre ...pgtype.UUID) ([]LugarTerritorial, int64, error) {
 	args := []any{limite, offset}
 	for _, id := range padre {

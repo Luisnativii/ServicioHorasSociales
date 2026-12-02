@@ -21,8 +21,9 @@ var (
 )
 
 type Sede struct {
-	DistritoID pgtype.UUID
-	Nombre     string
+	DistritoID   pgtype.UUID
+	Nombre       string
+	Departamento string
 }
 
 type Contacto struct {
@@ -101,8 +102,10 @@ type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-const institutionColumns = "i.id, i.nombre, i.codigo_css, i.activo, d.id, d.nombre, i.ubicacion, i.contacto_nombre, i.contacto_email, i.telefono, i.contacto_extension"
-const institutionJoin = "LEFT JOIN public.geo_districts AS d ON d.id = i.district_id"
+const institutionColumns = "i.id, i.nombre, i.codigo_css, i.activo, d.id, d.nombre, dep.nombre, i.ubicacion, i.contacto_nombre, i.contacto_email, i.telefono, i.contacto_extension"
+const institutionJoin = `LEFT JOIN public.geo_districts AS d ON d.id = i.district_id
+	LEFT JOIN public.geo_municipalities AS m ON m.id=d.municipality_id
+	LEFT JOIN public.geo_departments AS dep ON dep.id=m.department_id`
 
 func findByID(ctx context.Context, db rowQuerier, id pgtype.UUID) (Institucion, error) {
 	return scanInstitution(db.QueryRow(ctx, `
@@ -119,9 +122,9 @@ func scanInstitution(row scanner, extra ...any) (Institucion, error) {
 	var nombre pgtype.Text
 	var activo pgtype.Bool
 	var distritoID pgtype.UUID
-	var distritoNombre pgtype.Text
+	var distritoNombre, departamentoNombre pgtype.Text
 	err := row.Scan(append([]any{
-		&result.ID, &nombre, &result.CodigoCSS, &activo, &distritoID, &distritoNombre, &result.UbicacionHeredada,
+		&result.ID, &nombre, &result.CodigoCSS, &activo, &distritoID, &distritoNombre, &departamentoNombre, &result.UbicacionHeredada,
 		&result.Contacto.Nombre, &result.Contacto.Correo, &result.Contacto.Telefono, &result.Contacto.Extension,
 	}, extra...)...)
 	if err != nil {
@@ -129,7 +132,7 @@ func scanInstitution(row scanner, extra ...any) (Institucion, error) {
 	}
 	result.Nombre, result.Activo = nombre.String, activo.Bool
 	if distritoID.Valid {
-		result.Sede = &Sede{DistritoID: distritoID, Nombre: distritoNombre.String}
+		result.Sede = &Sede{DistritoID: distritoID, Nombre: distritoNombre.String, Departamento: departamentoNombre.String}
 	}
 	return result, nil
 }

@@ -185,6 +185,80 @@ body { margin: 0; }
 .academic-table td small { display: block; color: var(--muted); margin-top: 4px; }
 .academic-table { min-width: 0; }
 
+/* Department map and municipality directory. */
+.territorial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.territorial-grid > .institution-panel { min-width: 0; margin: 0; }
+.territorial-map-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 14px; }
+.territorial-grid h2 { font: 28px/1.14 Georgia, serif; margin: 0; }
+.territorial-map-heading p, .territorial-count { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.territorial-grid label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.territorial-grid :is(select,input) { min-height: 44px; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--paper); border: 1px solid var(--field); border-radius: 8px; }
+.territorial-map svg {
+  display: block;
+  width: 100%;
+  margin-block: 14px;
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.territorial-map path {
+  fill: light-dark(#b8cfd6, #37596e);
+  stroke: var(--paper);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+}
+.territorial-map path[role="button"] { cursor: pointer; }
+.territorial-map path[role="button"]:hover { fill: light-dark(#6da8bc, #58849b); }
+.territorial-map path[aria-pressed="true"] { fill: var(--accent); stroke: var(--ink); stroke-width: 2px; }
+.territorial-map path:focus-visible { outline: none; stroke: var(--copper); stroke-width: 3px; }
+.territorial-map figcaption { color: var(--muted); font-size: 12px; }
+.territorial-map figcaption a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.territorial-municipalities > label { margin-top: 16px; }
+.territorial-municipalities > ul { max-height: 230px; overflow-y: auto; padding-inline: 4px; margin-top: 9px; }
+.territorial-municipalities li + li { border-top: 1px solid var(--rule); }
+.territorial-municipalities li button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 7px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-weight: 650;
+}
+.territorial-municipalities li button:is(:hover,[aria-pressed="true"]) { background: var(--tint); color: var(--accent); }
+.territorial-link-caption { flex: none; color: var(--accent); font-size: 12px; font-weight: 550; }
+.territorial-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.territorial-controls .shell-text-link { margin: 0; }
+.territorial-all[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); color: var(--accent); }
+.territorial-results { margin-top: 26px; }
+.territorial-results h2 { font: 26px/1.2 Georgia, serif; }
+.territorial-results-search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.territorial-results-search > label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.territorial-results-search input { min-height: 44px; padding: 8px 10px; border: 1px solid var(--field); border-radius: 8px; }
+.territorial-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.territorial-records-card h3 { margin-top: 0; }
+.territorial-records-card ul { margin-top: 12px; }
+.territorial-records-card li { padding-block: 10px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.territorial-records-card a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.territorial-records-card li > a { font-weight: 650; }
+.territorial-records-card small { display: block; color: var(--muted); margin-top: 4px; }
+@media (max-width: 970px) {
+  .territorial-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .territorial-map path { transition: fill 150ms ease, stroke 150ms ease; }
+}
+
 .territory-selector { margin-top: 24px; min-width: 0; padding: 20px; border: 1px solid var(--rule); background: var(--surface); }
 .territory-selector legend { padding: 0 8px; font-weight: 600; }
 .territory-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 20px; }
