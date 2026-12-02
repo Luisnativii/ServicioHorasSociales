@@ -6,6 +6,11 @@ import { changeClassification, listClassification, type ClassificationChange, ty
 
 const path = '/catalogos/clasificacion';
 const pageSizes = [10, 25, 50];
+const classificationHelp: Record<ClassificationKind, string> = {
+  'tipos-proyecto': 'El tipo describe qué clase de trabajo se realiza, como apoyo institucional.',
+  areas: 'El área indica el tema del proyecto, como educación o salud comunitaria.',
+  modalidades: 'La modalidad indica cómo se participa, por ejemplo de forma presencial, virtual o híbrida.',
+};
 type Editor = { action: 'create' } | { action: 'edit' | 'deactivate'; option: ClassificationOption };
 
 function errorMessage(error: Error) {
@@ -21,12 +26,18 @@ export default function ClassificationCatalog() {
   const view = params.get('vista');
   const kind = view === 'areas' || view === 'modalidades' ? view : 'tipos-proyecto';
   return <section className="accounts-page">
-    <h1>Clasificación de proyectos</h1>
+    <header className="page-heading">
+      <div>
+        <h1>Clasificación de proyectos</h1>
+        <p className="shell-lead">Administra las opciones de tipo, área y modalidad que se pueden elegir al registrar un proyecto.</p>
+      </div>
+    </header>
     <nav className="academic-views" aria-label="Catálogo de clasificación">
       <Link to={path} aria-current={kind === 'tipos-proyecto' ? 'page' : undefined}>Tipos de proyecto</Link>
       <Link to={`${path}?vista=areas`} aria-current={kind === 'areas' ? 'page' : undefined}>Áreas</Link>
       <Link to={`${path}?vista=modalidades`} aria-current={kind === 'modalidades' ? 'page' : undefined}>Modalidades</Link>
     </nav>
+    <p className="shell-lead">{classificationHelp[kind]}</p>
     <ClassificationList key={kind} kind={kind} />
   </section>;
 }
@@ -142,7 +153,7 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
           {pageSizes.map(value => <option key={value}>{value}</option>)}
         </select>
       </label>
-      <button ref={createButton} type="button" className="shell-secondary"
+      <button ref={createButton} type="button" className="access-primary"
         onClick={event => open({ action: 'create' }, event.currentTarget)}>{kind === 'modalidades' ? 'Nueva modalidad' : isArea ? 'Nueva área' : 'Nuevo tipo'}</button>
     </form>
 
@@ -157,19 +168,21 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
         {page > 1 && <button type="button" className="shell-secondary" onClick={() => updateFilters({})}>Primera página</button>}
       </div>
       : <div className="accounts-table-wrap" aria-busy={listing.isFetching}>
-        <table className="accounts-table">
+        <table className="accounts-table stacked-table" role="table">
           <caption className="sr-only">Catálogo de {plural}</caption>
           <thead><tr><th scope="col">Nombre</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{listing.data.opciones.map(option => <tr key={option.id}>
             <th scope="row">{option.nombre}</th>
-            <td><span className={option.activo ? 'account-active' : 'account-inactive'}>
+            <td data-label="Estado"><span className="status-tag" data-tone={option.activo ? 'active' : 'neutral'}>
               {option.activo ? (isArea ? 'Activa' : 'Activo') : (isArea ? 'Inactiva' : 'Inactivo')}
             </span></td>
             <td>
-              <button type="button" className="account-action" aria-label={`Editar ${option.nombre}`}
-                onClick={event => open({ action: 'edit', option }, event.currentTarget)}>Editar</button>
-              {option.activo && <button type="button" className="account-action" aria-label={`Desactivar ${option.nombre}`}
-                onClick={event => open({ action: 'deactivate', option }, event.currentTarget)}>Desactivar</button>}
+              <div className="account-row-actions">
+                <button type="button" className="account-action" aria-label={`Editar ${option.nombre}`}
+                  onClick={event => open({ action: 'edit', option }, event.currentTarget)}>Editar</button>
+                {option.activo && <button type="button" className="account-action" data-tone="danger" aria-label={`Desactivar ${option.nombre}`}
+                  onClick={event => open({ action: 'deactivate', option }, event.currentTarget)}>Desactivar</button>}
+              </div>
             </td>
           </tr>)}</tbody>
         </table>
@@ -209,7 +222,8 @@ function ClassificationList({ kind }: { kind: ClassificationKind }) {
         <div className="shell-dialog-actions">
           <button type="button" autoFocus={editor.action === 'deactivate'} className="shell-secondary"
             disabled={mutation.isPending} onClick={closeEditor}>Cancelar</button>
-          <button type="submit" className="access-primary" disabled={mutation.isPending}>
+          <button type="submit" className="access-primary" data-tone={editor.action === 'deactivate' ? 'danger' : undefined}
+            aria-busy={mutation.isPending} disabled={mutation.isPending}>
             {mutation.isPending ? 'Guardando…' : editor.action === 'deactivate' ? 'Desactivar' : 'Guardar'}
           </button>
         </div>

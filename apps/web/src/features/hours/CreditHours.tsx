@@ -26,6 +26,7 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
   project: string; enrollment: string; student: string; assigned: string;
 }) {
   const title = useId();
+  const hint = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const last = useRef<Input | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
@@ -58,12 +59,12 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
   }
 
   return <>
-    <button type="button" className="shell-secondary" onClick={() => dialog.current?.showModal()}>Acreditar horas</button>
-    {save.isSuccess && <span role="status"> Horas acreditadas.</span>}
-    <dialog ref={dialog} className="shell-confirm" aria-labelledby={title}
+    <button type="button" className="access-primary table-primary" onClick={() => dialog.current?.showModal()}>Acreditar horas</button>
+    {save.isSuccess && <span role="status" className="notice-success">Horas acreditadas.</span>}
+    <dialog ref={dialog} className="shell-confirm" aria-labelledby={title} aria-describedby={hint}
       onCancel={event => { if (save.isPending) event.preventDefault(); }}>
       <h2 id={title}>Acreditar horas</h2>
-      <p>El movimiento conserva la naturaleza vigente del proyecto al acreditarse.</p>
+      <p id={hint}>Las horas se registrarán con la naturaleza actual del proyecto.</p>
       <form ref={form} className="institution-form" onSubmit={submit}>
         <label>Horas <input name="horas" type="number" min={1} max={2147483647} step={1} required disabled={save.isPending} /></label>
         <label>Fecha de actividad <input name="fecha_horas" type="date" min={calendar.format(new Date(assigned))}
@@ -72,7 +73,7 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
         {save.error && <p role="alert" className="access-error">{message(save.error)}</p>}
         <div className="institution-actions">
           <button type="button" className="shell-secondary" disabled={save.isPending} onClick={() => dialog.current?.close()}>Volver</button>
-          <button type="submit" className="access-primary" disabled={save.isPending}>{save.isPending ? 'Guardando…' : 'Acreditar'}</button>
+          <button type="submit" className="access-primary" aria-busy={save.isPending} disabled={save.isPending}>{save.isPending ? 'Guardando…' : 'Acreditar'}</button>
           {save.error && last.current && <button type="button" className="shell-secondary" onClick={() => {
             if (last.current) save.mutate(last.current);
           }}>Reintentar</button>}

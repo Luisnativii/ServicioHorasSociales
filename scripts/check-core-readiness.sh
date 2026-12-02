@@ -421,7 +421,7 @@ SQL
   done
   dc up -d --no-deps --force-recreate web
   run_id=$(date +%s)$$
-  dc run --rm --no-deps -T -e "HS_E2E_RUN=$run_id" e2e journey
+  dc run --rm --no-deps -T -e "HS_E2E_RUN=$run_id" -e "HS_E2E_MOBILE=${HS_E2E_MOBILE:-0}" e2e journey
   db_sql -v run="$run_id" < tests/e2e/cleanup.sql
   if [ "${HS_TEST_BENCHMARK:-0}" = 1 ]; then
     printf 'Referencia #80: commit %s, versión %s.\n' "$(git rev-parse --short HEAD)" "$(bash scripts/version.sh)"

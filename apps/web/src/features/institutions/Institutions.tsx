@@ -1,3 +1,6 @@
+import Pagination from '../../components/Pagination';
+import QueryNotice from '../../components/QueryNotice';
+import { api } from '../../lib/api';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -8,15 +11,20 @@ const pageSize = 25;
 const maxPage = Math.floor(0x7fffffff / pageSize) + 1;
 
 function QueryFailure({ error, retry }: { error: Error; retry: () => void }) {
-  return <div className="accounts-feedback">
-    <p role="alert">{institutionError(error)}</p>
-    <button type="button" className="shell-secondary" onClick={retry}>Volver a consultar</button>
-  </div>;
+  return <QueryNotice state="error" action="Volver a consultar" onAction={retry}>{institutionError(error)}</QueryNotice>;
 }
 
 function InstitutionDetail({ institution, edit }: { institution: Institution; edit: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
+  const projectFilters = new URLSearchParams({ institucion_id: institution.id, page_size: '5' });
+  const projects = useQuery({
+    queryKey: ['projects', 'list', projectFilters.toString()],
+    queryFn: ({ signal }) => api.request<{
+      proyectos: { id: string; titulo: string }[];
+      pagina: { total: number };
+    }>(`/api/v1/proyectos?${projectFilters}`, { signal }),
+  });
   const deactivate = useMutation({
     mutationFn: () => deactivateInstitution(institution.id),
     onSuccess: result => {
@@ -43,11 +51,24 @@ function InstitutionDetail({ institution, edit }: { institution: Institution; ed
       <div><dt>Teléfono</dt><dd>{institution.contacto.telefono ?? 'Sin registrar'}</dd></div>
       <div><dt>Extensión</dt><dd>{institution.contacto.extension ?? 'Sin registrar'}</dd></div>
     </dl> : <p>Sin contacto registrado.</p>}
-    <h3>Proyectos asociados</h3>
-    <p>La consulta de proyectos asociados aún no está disponible.</p>
+    <section className="institution-projects" aria-label="Proyectos de la institución">
+      <header className="section-heading">
+        <h3>Proyectos de la institución</h3>
+        <Link className="project-organization" to={`/proyectos?institucion_id=${encodeURIComponent(institution.id)}`}>Ver todos los proyectos</Link>
+      </header>
+      {projects.isPending && <QueryNotice state="loading">Cargando proyectos…</QueryNotice>}
+      {projects.isError && <QueryNotice state="error" action="Reintentar proyectos" onAction={() => void projects.refetch()}>No se pudieron consultar los proyectos.</QueryNotice>}
+      {projects.data && (projects.data.proyectos.length ? <ul className="related-projects">
+        {projects.data.proyectos.map(project => <li key={project.id}>
+          <Link to={`/proyectos?proyecto=${encodeURIComponent(project.id)}&institucion_id=${encodeURIComponent(institution.id)}`}>
+            {project.titulo}<span aria-hidden="true">→</span>
+          </Link>
+        </li>)}
+      </ul> : <p>Esta institución todavía no tiene proyectos registrados.</p>)}
+    </section>
     <div className="institution-actions">
       <button type="button" className="shell-secondary" onClick={edit}>Editar institución</button>
-      {institution.activo && <button type="button" className="shell-secondary" onClick={() => {
+      {institution.activo && <button type="button" className="shell-secondary" data-tone="danger" onClick={() => {
         deactivate.reset();
         dialog.current?.showModal();
       }}>Desactivar institución</button>}
@@ -61,7 +82,7 @@ function InstitutionDetail({ institution, edit }: { institution: Institution; ed
       <div className="shell-dialog-actions">
         <button type="button" className="shell-secondary" autoFocus disabled={deactivate.isPending}
           onClick={() => dialog.current?.close()}>Cancelar</button>
-        <button type="button" className="access-primary" disabled={deactivate.isPending}
+        <button type="button" className="access-primary" data-tone="danger" aria-busy={deactivate.isPending} disabled={deactivate.isPending}
           onClick={() => deactivate.mutate()}>{deactivate.isPending ? 'Desactivando…' : 'Desactivar'}</button>
       </div>
     </dialog>
@@ -116,7 +137,10 @@ export default function Institutions() {
   }
 
   return <section className="accounts-page">
-    <h1 ref={heading} tabIndex={-1}>Instituciones</h1>
+    <header className="page-heading">
+      <div><h1 ref={heading} tabIndex={-1}>Instituciones</h1>{showList && <p className="shell-lead">Consulta las sedes, los contactos y los proyectos de cada institución.</p>}</div>
+      {showList && <button className="access-primary" type="button" onClick={() => setParams(changeParams({ vista: 'alta' }))}>Nueva institución</button>}
+    </header>
     {!showList && <Link className="institution-back shell-text-link"
       to={{ search: changeParams({ institucion: null, vista: null }).toString() }}>Volver al listado</Link>}
     {creating && <InstitutionForm key="new" onSaved={showDetail}
@@ -131,7 +155,7 @@ export default function Institutions() {
           edit={() => setParams(changeParams({ vista: 'editar' }))} />)}
     </>}
     {showList && <>
-      <form className="accounts-toolbar academic-toolbar" onSubmit={event => {
+      <form className="accounts-toolbar academic-toolbar list-filters" onSubmit={event => {
         event.preventDefault();
         const query = String(new FormData(event.currentTarget).get('q') ?? '').trim();
         setParams(changeParams({ q: query, page: null }));
@@ -139,7 +163,7 @@ export default function Institutions() {
         <label>Buscar por nombre o código CSS
           <input type="search" name="q" key={search} defaultValue={search} maxLength={200} />
         </label>
-        <button className="shell-secondary" type="submit">Buscar</button>
+        <button className="access-primary" type="submit">Buscar</button>
         {search && <button className="shell-secondary" type="button"
           onClick={() => setParams(changeParams({ q: null, page: null }))}>Limpiar búsqueda</button>}
         <label className="academic-checkbox">
@@ -147,35 +171,25 @@ export default function Institutions() {
             setParams(changeParams({ incluir_inactivas: event.target.checked ? 'true' : null, page: null }))} />
           Incluir inactivas
         </label>
-        <button className="shell-secondary" type="button"
-          onClick={() => setParams(changeParams({ vista: 'alta' }))}>Nueva institución</button>
       </form>
-      {listing.isPending && <p className="accounts-feedback" role="status">Cargando instituciones…</p>}
+      {listing.isPending && <QueryNotice state="loading">Cargando instituciones…</QueryNotice>}
       {listing.isError && <QueryFailure error={listing.error} retry={() => void listing.refetch()} />}
       {listing.data && <>
-        {listing.data.instituciones.length === 0 ? <p className="accounts-feedback" role="status">No hay instituciones en esta página.</p>
+        {listing.data.instituciones.length === 0 ? <QueryNotice state="empty">No encontramos instituciones con estos filtros.</QueryNotice>
           : <div className="accounts-table-wrap">
-            <table className="accounts-table academic-table" aria-label="Instituciones">
+            <table className="accounts-table academic-table stacked-table" role="table" aria-label="Instituciones">
               <thead><tr><th scope="col">Nombre</th><th scope="col">Sede</th><th scope="col">Estado</th></tr></thead>
               <tbody>{listing.data.instituciones.map(item => <tr key={item.id}>
                 <th scope="row">
                   <Link to={{ search: changeParams({ institucion: item.id }).toString() }}>{item.nombre}</Link>
                   {item.codigo_css && <small>{item.codigo_css}</small>}
                 </th>
-                <td>{item.sede?.nombre ?? 'Sin identificar'}</td>
-                <td className={item.activo ? 'account-active' : 'account-inactive'}>{item.activo ? 'Activa' : 'Inactiva'}</td>
+                <td data-label="Sede">{item.sede?.nombre ?? 'Sin identificar'}</td>
+                <td data-label="Estado"><span className="status-tag" data-tone={item.activo ? 'active' : 'neutral'}>{item.activo ? 'Activa' : 'Inactiva'}</span></td>
               </tr>)}</tbody>
             </table>
           </div>}
-        <nav className="accounts-pagination" aria-label="Páginas de instituciones">
-          <p aria-live="polite">{listing.data.pagina.total} resultados · Página {page} de {pages}</p>
-          <div>
-            <button className="shell-secondary" type="button" disabled={page <= 1}
-              onClick={() => setParams(changeParams({ page: String(Math.min(page - 1, pages)) }))}>Anterior</button>
-            <button className="shell-secondary" type="button" disabled={page >= pages}
-              onClick={() => setParams(changeParams({ page: String(page + 1) }))}>Siguiente</button>
-          </div>
-        </nav>
+        <Pagination page={page} pages={pages} total={listing.data.pagina.total} label="Páginas de instituciones" change={value => setParams(changeParams({ page: String(value) }))} />
       </>}
     </>}
   </section>;

@@ -7,7 +7,12 @@ export default function TerritoryCatalog() {
   });
 
   return <section className="accounts-page">
-    <h1>Catálogo territorial</h1>
+    <header className="page-heading">
+      <div>
+        <h1>Catálogo territorial</h1>
+        <p className="shell-lead">Explora los departamentos, municipios y distritos de El Salvador. Estas ubicaciones sirven para registrar la sede de una institución, indicar dónde se realiza un proyecto y filtrar reportes.</p>
+      </div>
+    </header>
     <TerritorySelector value={value} onChange={setValue} />
   </section>;
 }

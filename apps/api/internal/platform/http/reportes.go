@@ -49,10 +49,11 @@ func activity(repo *reportes.Repository, export bool) http.HandlerFunc {
 		}
 		if !export {
 			WriteJSON(w, r, http.StatusOK, struct {
-				Summary reportes.Summary `json:"resumen"`
-				Rows    []reportes.Row   `json:"movimientos"`
-				Page    paginaCatalogo   `json:"pagina"`
-			}{result.Summary, result.Rows, paginaCatalogo{page.Page, page.PageSize, result.Total}})
+				Summary   reportes.Summary   `json:"resumen"`
+				Analytics reportes.Analytics `json:"analitica"`
+				Rows      []reportes.Row     `json:"movimientos"`
+				Page      paginaCatalogo     `json:"pagina"`
+			}{result.Summary, result.Analytics, result.Rows, paginaCatalogo{page.Page, page.PageSize, result.Total}})
 			return
 		}
 		if result.Total > reportes.ExportLimit {

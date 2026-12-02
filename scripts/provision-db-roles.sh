@@ -5,7 +5,8 @@ case "${1:-}" in
   dev) environment=hs-dev; dc() { bash scripts/dc.sh "$@"; };;
   test) environment=hs-test; dc() { bash scripts/dc-test.sh "$@"; };;
   core-local) environment=hs-core-local; dc() { bash scripts/dc-core-local.sh "$@"; };;
-  *) echo 'Uso: bash scripts/provision-db-roles.sh dev|test|core-local' >&2; exit 1;;
+  core-demo) environment=hs-core-demo; dc() { bash scripts/dc-core-local.sh --demo "$@"; };;
+  *) echo 'Uso: bash scripts/provision-db-roles.sh dev|test|core-local|core-demo' >&2; exit 1;;
 esac
 source scripts/db-roles-env.sh
 umask 077

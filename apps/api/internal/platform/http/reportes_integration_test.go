@@ -33,9 +33,10 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 		return w
 	}
 	type report struct {
-		Summary reportes.Summary `json:"resumen"`
-		Rows    []reportes.Row   `json:"movimientos"`
-		Page    paginaCatalogo   `json:"pagina"`
+		Analytics reportes.Analytics `json:"analitica"`
+		Summary   reportes.Summary   `json:"resumen"`
+		Rows      []reportes.Row     `json:"movimientos"`
+		Page      paginaCatalogo     `json:"pagina"`
 	}
 	read := func(query string) report {
 		t.Helper()
@@ -54,6 +55,18 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 	if result.Summary != expected || result.Page.Total != 3 || len(result.Rows) != 3 {
 		t.Fatalf("resultado inesperado: %+v", result)
 	}
+	pageTwo := read(filter + "&page_size=1&page=2")
+	var internal, external int64
+	for _, month := range pageTwo.Analytics.Monthly {
+		internal += month.Internal
+		external += month.External
+	}
+	progress := pageTwo.Analytics.Progress
+	if len(pageTwo.Rows) != 1 || internal != expected.Internal || external != expected.External ||
+		len(pageTwo.Analytics.Monthly) != 2 || progress.Finished != 1 ||
+		progress.Zero+progress.Active+progress.Inactive+progress.Finished != progress.Total {
+		t.Fatalf("agregados dependientes de la página o avance inconsistente: %+v", pageTwo.Analytics)
+	}
 	first, ambiguous, legacy := result.Rows[2], result.Rows[1], result.Rows[0]
 	if first.Carnet != "00007401" || first.Career == nil || *first.Career != "Carrera Académica A" ||
 		first.Area == nil || *first.Area != "Área sintética A #50" || ambiguous.Career != nil || ambiguous.Type != nil ||
@@ -63,7 +76,7 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 	const area = "00000000-0000-4000-8000-000000050002"
 	narrow := read(filter + "&area_id=" + area + "&area_id=" + area + "&page_size=1")
 	if narrow.Summary.Students != 1 || narrow.Summary.Internal != 300 || narrow.Summary.External != 0 ||
-		narrow.Page.Total != 1 || len(narrow.Rows) != 1 {
+		narrow.Page.Total != 1 || len(narrow.Rows) != 1 || narrow.Analytics.Progress.Finished != 1 {
 		t.Fatalf("filtro produjo duplicados: %+v", narrow)
 	}
 	outside := read("?desde=2021-02-02&hasta=2021-02-02")

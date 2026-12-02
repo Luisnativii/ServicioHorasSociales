@@ -5,6 +5,7 @@ const { execFileSync } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 
 const origin = 'http://127.0.0.1:8080';
+const mobile = process.env.HS_E2E_MOBILE === '1';
 const day = new Intl.DateTimeFormat('en-CA', {
   dateStyle: 'short', timeZone: 'America/El_Salvador',
 }).format(new Date());
@@ -15,7 +16,10 @@ const heading = (page, name) => page.getByRole('heading', { name, exact: true })
 
 async function login(browser, suffix) {
   stage = 'inicio de sesión de administrador ' + suffix;
-  const context = await browser.newContext({ baseURL: origin });
+  const context = await browser.newContext({
+    baseURL: origin,
+    ...(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' } : {}),
+  });
   const page = await context.newPage();
   await page.goto('/login');
   await page.getByLabel('Correo electrónico').fill(`e2e-${suffix}@example.test`);
@@ -103,6 +107,7 @@ async function journey(browser, withReports) {
   await page.getByText('Asignación guardada.', { exact: true }).waitFor();
   await button(page, 'Acreditar horas').click();
   let dialog = page.getByRole('dialog');
+  if (mobile) assert.equal(await dialog.evaluate(element => getComputedStyle(element).animationName), 'none');
   await dialog.getByLabel('Horas', { exact: true }).fill('7');
   await dialog.getByLabel('Concepto', { exact: true }).fill('Movimiento E2E80 ' + run);
   await dialog.getByRole('button', { name: 'Acreditar', exact: true }).click();
@@ -110,6 +115,7 @@ async function journey(browser, withReports) {
   await page.goto(studentURL);
   await page.getByRole('link', { name: title }).first().waitFor();
   await page.getByText('7 de 300 · 293 pendientes', { exact: true }).waitFor();
+  if (mobile) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   stage = 'retiro y cierre';
   await button(page, 'Retirar estudiante').click();
@@ -118,7 +124,7 @@ async function journey(browser, withReports) {
   await dialog.getByRole('button', { name: 'Confirmar cierre' }).click();
   await page.getByText('Retirada', { exact: true }).waitFor();
   await page.goto(projectURL);
-  await page.getByText('ABANDONADO', { exact: true }).waitFor();
+  await page.getByText(/^abandonado$/i).waitFor();
   assert.equal(await button(page, 'Asignar estudiante').count(), 0);
 
   if (withReports) {
@@ -132,7 +138,20 @@ async function journey(browser, withReports) {
     const query = new URLSearchParams({ desde: day, hasta: day, estado: 'ABANDONADO' });
     const dashboard = await context.request.get('/api/v1/reportes/actividad?' + query);
     assert.equal(dashboard.status(), 200);
-    const { resumen } = await dashboard.json();
+    const { resumen, analitica } = await dashboard.json();
+    await heading(page, 'Tablero de horas sociales');
+    await heading(page, 'Evolución de horas');
+    await heading(page, 'Avance estudiantil');
+    const map = page.getByRole('region', { name: 'Actividad en El Salvador' });
+    const area = analitica.departamentos.find(item => item.id);
+    assert.ok(area, 'El mapa debe incluir el departamento del proyecto');
+    await map.getByRole('button', { name: 'Horas', exact: true }).click();
+    await map.getByRole('group', { name: 'Mapa de El Salvador por horas', exact: true }).waitFor();
+    await map.getByRole('button', { name: new RegExp('^' + area.nombre + ':') }).press('Enter');
+    await page.waitForURL(url => url.searchParams.get('departamento_id') === area.id);
+    await map.getByRole('button', { name: 'Quitar filtro territorial' }).click();
+    await page.waitForURL(url => !url.searchParams.has('departamento_id'));
+    await page.getByRole('row').filter({ hasText: title }).waitFor();
     const downloaded = page.waitForEvent('download');
     await button(page, 'Descargar Excel').click();
     const download = await downloaded;
@@ -145,6 +164,7 @@ async function journey(browser, withReports) {
   }
 
   stage = 'cierre de sesión';
+  if (mobile) await button(page, 'Menú').click();
   await button(page, 'Cerrar sesión').first().click();
   const logoutResponse = page.waitForResponse(response => response.url() === origin + '/api/v1/auth/logout');
   await page.getByRole('dialog').getByRole('button', { name: 'Cerrar sesión', exact: true }).click();

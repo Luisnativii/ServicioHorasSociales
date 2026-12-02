@@ -107,7 +107,7 @@ function Assignment({ view, id, saved }: { view: View; id: string; saved: () => 
     assign.reset();
   }
 
-  return <div>
+  return <div className="assignment-panel">
     <form className="accounts-toolbar academic-toolbar" onSubmit={submit}>
       <label>{view === 'proyecto' ? 'Buscar por nombre o carnet' : 'Buscar proyectos activos'}
         <input name="q" type="search" maxLength={view === 'proyecto' ? 100 : 200} disabled={assign.isPending} />
@@ -117,7 +117,7 @@ function Assignment({ view, id, saved }: { view: View; id: string; saved: () => 
     {query.isPending && <p role="status">Buscando…</p>}
     {query.isError && <p role="alert">{participationError(query.error)}</p>}
     {query.data && !query.isError && <>
-      {query.data.items.length ? <ul>{query.data.items.map(candidate => <li key={candidate.id}>
+      {query.data.items.length ? <ul className="candidate-list">{query.data.items.map(candidate => <li key={candidate.id}>
         <button type="button" className="shell-secondary" aria-pressed={selected?.id === candidate.id}
           disabled={!candidate.eligible || assign.isPending} onClick={() => { setSelected(candidate); assign.reset(); }}>
           {candidate.label}{!candidate.eligible && ' · Inactivo'}
@@ -129,8 +129,8 @@ function Assignment({ view, id, saved }: { view: View; id: string; saved: () => 
     </>}
     {selected && <p>Selección: {selected.label}</p>}
     {assign.error && !warning && <p role="alert">{participationError(assign.error)}</p>}
-    {warning && <p role="alert">El cupo solicitado está completo. Confirma si quieres asignar de todos modos.</p>}
-    <button type="button" className="access-primary" disabled={!selected || assign.isPending} onClick={() => {
+    {warning && <p role="alert" className="notice-warning">El cupo solicitado está completo. Confirma si quieres asignar de todos modos.</p>}
+    <button type="button" className="access-primary" aria-busy={assign.isPending} disabled={!selected || assign.isPending} onClick={() => {
       if (selected) assign.mutate({ candidate: selected, confirmed: warning });
     }}>{assign.isPending ? 'Guardando…' : warning ? 'Confirmar exceso de cupo' : 'Asignar'}</button>
   </div>;
@@ -147,12 +147,14 @@ export default function Participations({ view, id, eligible }: { view: View; id:
     queryFn: ({ signal }) => api.request<{ participaciones: Participant[]; pagina: Pagination }>(
       `/api/v1/${collection}/${encodeURIComponent(id)}/participaciones?page=${page}&page_size=${pageSize}`, { signal }),
   });
-  return <section aria-label="Participaciones">
-    <h3>Participaciones</h3>
-    {saved && <p role="status">Asignación guardada.</p>}
-    {eligible && <button type="button" className="shell-secondary" aria-expanded={adding} onClick={() => {
-      setAdding(!adding); setSaved(false);
-    }}>{adding ? 'Cerrar asignación' : view === 'proyecto' ? 'Asignar estudiante' : 'Asignar a proyecto'}</button>}
+  return <section id="participaciones" className="participation-panel" aria-label="Participaciones">
+    <header className="section-heading">
+      <h3>Participaciones</h3>
+      {eligible && <button type="button" className={adding ? "shell-secondary" : "access-primary"} aria-expanded={adding} onClick={() => {
+        setAdding(!adding); setSaved(false);
+      }}>{adding ? 'Cerrar asignación' : view === 'proyecto' ? 'Asignar estudiante' : 'Asignar a proyecto'}</button>}
+    </header>
+    {saved && <p className="notice-success" role="status">Asignación guardada.</p>}
     {adding && eligible && <Assignment id={id} view={view} saved={() => {
       setAdding(false); setSaved(true); setPage(1);
       void client.invalidateQueries({ queryKey: ['participations'] });
@@ -160,23 +162,24 @@ export default function Participations({ view, id, eligible }: { view: View; id:
     {query.isPending && <p role="status">Cargando participaciones…</p>}
     {query.isError && <p role="alert">{participationError(query.error)}</p>}
     {query.data && !query.isError && <>
-      {query.data.participaciones.length ? <div className="accounts-table-wrap"><table className="accounts-table">
+      {query.data.participaciones.length ? <div className="accounts-table-wrap"><table className="accounts-table stacked-table" role="table" aria-label="Participaciones">
         <thead><tr><th scope="col">{view === 'proyecto' ? 'Estudiante' : 'Proyecto'}</th><th scope="col">Estado</th>
           <th scope="col">Asignación</th><th scope="col">Cierre</th><th scope="col">Acciones</th></tr></thead>
         <tbody>{query.data.participaciones.map(row => <tr key={row.id}>
           <th scope="row">{view === 'proyecto'
             ? <Link to={`/estudiantes?estudiante=${row.estudiante_id}`}>{row.estudiante} · {row.carnet}</Link>
             : <Link to={`/proyectos?proyecto=${row.proyecto_id}`}>{row.proyecto}</Link>}</th>
-          <td>{labels[row.estado] ?? row.estado}</td><td>{dates.format(new Date(row.asignada_en))}</td>
-          <td>{row.fecha_cierre ?? (row.cerrada_en ? dates.format(new Date(row.cerrada_en)) : 'Sin cierre')}
-            {row.cerrada_por && <p>Responsable: {row.cerrada_por}</p>}
+          <td data-label="Estado"><span className="status-tag" data-tone={['ASIGNADA', 'EN_CURSO'].includes(row.estado) ? 'active' : 'neutral'}>{labels[row.estado] ?? row.estado}</span></td>
+          <td data-label="Asignación">{dates.format(new Date(row.asignada_en))}</td>
+          <td data-label="Cierre">{row.fecha_cierre ?? (row.cerrada_en ? dates.format(new Date(row.cerrada_en)) : 'Sin cierre')}
+            {row.cerrada_por && <small>Responsable: {row.cerrada_por}</small>}
             {row.motivo && <p>{row.motivo}</p>}
           </td>
-          <td>{row.estado_proyecto === 'ACTIVO' && ['ASIGNADA', 'EN_CURSO'].includes(row.estado) && <>
+          <td className="table-actions-cell">{row.estado_proyecto === 'ACTIVO' && ['ASIGNADA', 'EN_CURSO'].includes(row.estado) && <div className="participation-actions">
             <CreditHours project={row.proyecto_id} enrollment={row.id} student={row.estudiante_id} assigned={row.asignada_en} />
-            <CloseAction project={row.proyecto_id} enrollment={row.id} action="retirar" />
             <CloseAction project={row.proyecto_id} enrollment={row.id} action="finalizar" />
-          </>}</td>
+            <CloseAction project={row.proyecto_id} enrollment={row.id} action="retirar" />
+          </div>}</td>
         </tr>)}</tbody>
       </table></div> : <p>Sin participaciones en esta página.</p>}
       <Pager page={page} total={query.data.pagina.total} change={setPage} label="Páginas de participaciones" />

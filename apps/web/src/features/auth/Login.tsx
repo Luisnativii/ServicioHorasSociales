@@ -51,15 +51,12 @@ export default function Login() {
         <span>Portal de<br />Horas Sociales</span>
       </a>
       <div className="access-statement">
-        <p className="access-eyebrow">Servicio social</p>
-        <p className="access-heading">Cada proyecto.<br />Cada persona.<br /><em>Cada hora.</em></p>
-        <p className="access-description">Un lugar para organizar el trabajo y conservar su historia.</p>
+        <p className="access-heading">Gestión del <em>servicio social</em></p>
+        <p className="access-description">Consulta expedientes, proyectos y el avance de horas desde el portal.</p>
       </div>
-      <p className="access-footnote">Gestión de horas sociales <span aria-hidden="true">/</span> Acceso administrativo</p>
     </section>
     <section className="access-form-area" aria-labelledby="access-title">
       <div className="access-form-wrap">
-        <p className="access-eyebrow">Bienvenido de nuevo</p>
         <h1 id="access-title">Iniciar sesión</h1>
         <p className="access-description">Ingresa con tu cuenta de administrador.</p>
         {location.state?.logoutUncertain === true && <p role="alert" className="access-notice">No se pudo confirmar el cierre en el servidor. Comprueba tu conexión antes de continuar.</p>}
@@ -80,12 +77,11 @@ export default function Login() {
           </div>
           {error && <p ref={errorBox} tabIndex={-1} role="alert" className="access-error">{error}</p>}
           {session.status === 'error' && !error && <p role="status" className="access-notice">No pudimos comprobar tu sesión anterior. Puedes volver a iniciar sesión.</p>}
-          <button className="access-primary" type="submit" disabled={submitting || checking}>
+          <button className="access-primary" type="submit" aria-busy={submitting || checking} disabled={submitting || checking}>
             {submitting ? 'Ingresando…' : checking ? 'Comprobando sesión…' : 'Ingresar'}
             {!submitting && !checking && <span aria-hidden="true">→</span>}
           </button>
         </form>
-        <p className="access-help">Acceso exclusivo para personal administrador.</p>
       </div>
       <p className="access-version">Horas Sociales <span aria-hidden="true">·</span> {import.meta.env.VITE_APP_VERSION || '0.0.1'}-dev</p>
     </section>

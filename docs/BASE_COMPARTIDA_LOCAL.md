@@ -23,6 +23,17 @@ Si la terminal de Windows no admite el comando interactivo, ejecuta `winpty bash
 
 Después de iniciar sesión, abre **Catálogo académico** en el menú para consultar facultades y carreras. Desde una facultad puedes ver sus carreras, y el filtro **Incluir inactivas** permite consultar registros históricos. La pantalla usa la [API privada del catálogo](../api/README.md#catálogo-académico) con permisos de solo lectura.
 
+## Usar la demostración para pruebas manuales
+
+```bash
+bash scripts/start-core-local.sh --demo
+bash scripts/dc-core-local.sh --demo ps
+```
+
+En una instalación nueva, la herramienta administrativa pedirá una contraseña para `admin@portal.test`. En los siguientes arranques se reutilizan la cuenta y los datos del proyecto Compose `hs-core-demo`. La demostración usa el mismo puerto que el entorno anterior. Detén el entorno que esté usando el puerto o elige otro con `HS_CORE_LOCAL_PORT`.
+
+La demostración trae 24 expedientes ficticios, 13 proyectos simulados y 7 instituciones públicas de referencia. Por ejemplo, busca el carnet `98500019` para probar una participación activa sin horas, o abre **Reportes** para revisar expedientes que ya completaron ambas metas. La semilla se carga en la base aislada `horas_sociales_demo`.
+
 ## Verificar PostgreSQL
 
 El proyecto Compose se llama `hs-core-local`. Solo tiene un servicio PostgreSQL y una base de aplicación llamada `horas_sociales`.

@@ -1,10 +1,14 @@
+import Pagination from '../../components/Pagination';
+import QueryNotice from '../../components/QueryNotice';
+import OptionChecklist from '../../components/OptionChecklist';
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { listCatalog } from '../academics/api';
 import { listClassification } from '../classification/api';
 import TerritorySelector, { type TerritorySelection } from '../territory/TerritorySelector';
+import ReportDashboard, { projectStates, type Analytics, type Summary } from './ReportDashboard';
 
 type Row = {
   carnet: string; estudiante: string; proyecto: string; fecha_horas: string; horas: number;
@@ -12,16 +16,15 @@ type Row = {
   area: string | null; area_css: string | null; distrito: string | null; estado: string;
 };
 type Report = {
-  resumen: {
-    estudiantes: number; participaciones: number; proyectos: number;
-    internas: number; externas: number; cumplimientos_conocidos: number;
-  };
+  resumen: Summary;
+  analitica: Analytics;
   movimientos: Row[];
   pagina: { total: number };
 };
 type Option = { id: string; nombre: string };
 const size = 25;
-const states = ['BORRADOR', 'ACTIVO', 'PAUSADO', 'FINALIZADO', 'CANCELADO', 'ABANDONADO'];
+const reportDay = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'America/El_Salvador' });
+const displayDate = new Intl.DateTimeFormat('es-SV', { dateStyle: 'medium', timeZone: 'UTC' });
 const filterNames = ['desde', 'hasta', 'estado', 'departamento_id', 'municipio_id', 'distrito_id', 'carrera_id', 'tipo_id', 'area_id'];
 
 async function options(kind: 'carreras' | 'tipos-proyecto' | 'areas', signal: AbortSignal) {
@@ -42,13 +45,17 @@ async function options(kind: 'carreras' | 'tipos-proyecto' | 'areas', signal: Ab
   }
 }
 
-function FilterSelect({ field, label, kind, selected, multiple = false }: {
-  field: string; label: string; kind: 'carreras' | 'tipos-proyecto' | 'areas'; selected: string[]; multiple?: boolean;
+function FilterSelect({ field, label, kind, selected }: {
+  field: string; label: string; kind: 'carreras' | 'tipos-proyecto' | 'areas'; selected: string[];
 }) {
   const query = useQuery({ queryKey: ['report-options', kind], queryFn: ({ signal }) => options(kind, signal) });
+  if (kind === 'areas') return <div className="report-areas">
+    <OptionChecklist name={field} title={label} options={query.data ?? []} selected={selected} />
+    {query.isError && <p role="alert">No se pudo consultar el catálogo.</p>}
+  </div>;
   return <label>{label}
-    <select name={field} multiple={multiple} defaultValue={multiple ? selected : selected[0] ?? ''}>
-      {!multiple && <option value="">Todas las opciones</option>}
+    <select name={field} defaultValue={selected[0] ?? ''}>
+      <option value="">{kind === 'carreras' ? 'Todas las carreras' : 'Todos los tipos'}</option>
       {selected.filter(id => !query.data?.some(item => item.id === id)).map(id =>
         <option key={id} value={id}>Selección guardada</option>)}
       {query.data?.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
@@ -80,20 +87,25 @@ function Filters({ current, apply, clear }: {
     setError('');
     apply(next);
   }
-  return <form className="institution-panel institution-form" onSubmit={submit}>
+  return <form className="institution-panel institution-form report-filters" onSubmit={submit}>
     <label>Actividad desde <input type="date" name="desde" defaultValue={current.get('desde') ?? ''} /></label>
     <label>Actividad hasta <input type="date" name="hasta" defaultValue={current.get('hasta') ?? ''} /></label>
+    <FilterSelect field="carrera_id" label="Carrera" kind="carreras" selected={current.getAll('carrera_id')} />
     <label>Estado vigente del proyecto
       <select name="estado" defaultValue={current.get('estado') ?? ''}>
-        <option value="">Todos</option>{states.map(state => <option key={state}>{state}</option>)}
+        <option value="">Todos los estados</option>{Object.entries(projectStates).map(([state, label]) => <option key={state} value={state}>{label}</option>)}
       </select>
     </label>
-    <fieldset><legend>Geografía vigente del proyecto</legend>
-      <TerritorySelector value={territory} onChange={setTerritory} />
-    </fieldset>
-    <FilterSelect field="carrera_id" label="Carrera histórica" kind="carreras" selected={current.getAll('carrera_id')} />
-    <FilterSelect field="tipo_id" label="Tipo histórico" kind="tipos-proyecto" selected={current.getAll('tipo_id')} />
-    <FilterSelect field="area_id" label="Áreas históricas" kind="areas" selected={current.getAll('area_id')} multiple />
+    <details className="disclosure report-advanced" open={filterNames.some(key => !['desde', 'hasta', 'carrera_id', 'estado'].includes(key) && current.has(key))}>
+      <summary>Más filtros <span>Geografía, tipo y área</span></summary>
+      <div className="report-advanced-fields">
+        <fieldset><legend>Geografía vigente del proyecto</legend>
+        <TerritorySelector value={territory} onChange={setTerritory} />
+      </fieldset>
+      <FilterSelect field="tipo_id" label="Tipo histórico" kind="tipos-proyecto" selected={current.getAll('tipo_id')} />
+      <FilterSelect field="area_id" label="Áreas históricas" kind="areas" selected={current.getAll('area_id')} />
+      </div>
+    </details>
     {error && <p role="alert">{error}</p>}
     <div className="institution-actions">
       <button type="submit" className="access-primary">Aplicar filtros</button>
@@ -118,6 +130,7 @@ export default function ActivityReport() {
   const page = Number.isSafeInteger(raw) && raw > 0 ? raw : 1;
   const result = useQuery({
     queryKey: ['activity-report', filterString, page],
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) => {
       const url = new URLSearchParams(filterString);
       url.set('page', String(page));
@@ -144,45 +157,77 @@ export default function ActivityReport() {
     setParams(query);
   }
 
-  return <section className="accounts-page">
-    <h1>Actividad y reportes</h1>
-    <Filters key={`${filterString}:${clearVersion}`} current={filters} apply={next => {
-      download.reset(); setParams(next);
-    }} clear={() => {
+  const today = reportDay.format(new Date());
+  const daysAgo = (days: number) => {
+    const date = new Date(`${today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - days);
+    return date.toISOString().slice(0, 10);
+  };
+  const periods = [
+    { label: 'Este mes', from: `${today.slice(0, 7)}-01` },
+    { label: 'Últimos 30 días', from: daysAgo(29) },
+    { label: 'Este año', from: `${today.slice(0, 4)}-01-01` },
+  ];
+  function applyFilters(next: URLSearchParams) {
+    download.reset();
+    setParams(next);
+  }
+  function selectDepartment(department: string) {
+    const updated = new URLSearchParams(filters);
+    for (const field of ['departamento_id', 'municipio_id', 'distrito_id']) updated.delete(field);
+    if (department) updated.set('departamento_id', department);
+    applyFilters(updated);
+  }
+  const from = filters.get('desde');
+  const to = filters.get('hasta');
+  const dates = data && !result.isPlaceholderData && [from && `Desde ${displayDate.format(new Date(`${from}T12:00:00Z`))}`,
+    to && `Hasta ${displayDate.format(new Date(`${to}T12:00:00Z`))}`].filter(Boolean).join(' · ');
+
+  return <section className="accounts-page report-page">
+    <header className="page-heading">
+      <div><h1>Tablero de horas sociales</h1><p className="shell-lead">Consulta el avance de los estudiantes, las horas acreditadas y la actividad de los proyectos en El Salvador.</p></div>
+      {data && !result.isError && <button type="button" className="access-primary" aria-busy={download.isPending} disabled={download.isPending || result.isPlaceholderData}
+        onClick={() => download.mutate(filterString)}>{download.isPending ? 'Preparando Excel…' : 'Descargar Excel'}</button>}
+    </header>
+    {download.isSuccess && <p className="notice-success" role="status">Se inició la descarga del Excel.</p>}
+    {download.error && <p className="access-error" role="alert">{errorMessage(download.error)}</p>}
+    <div className="desktop-report-periods" role="group" aria-label="Períodos rápidos">
+      <span>Período</span>
+      {periods.map(period => <button type="button" key={period.label} className="shell-secondary"
+        aria-pressed={filters.get('desde') === period.from && filters.get('hasta') === today}
+        onClick={() => {
+          const updated = new URLSearchParams(filters);
+          updated.set('desde', period.from);
+          updated.set('hasta', today);
+          applyFilters(updated);
+        }}>{period.label}</button>)}
+    </div>
+    <Filters key={`${filterString}:${clearVersion}`} current={filters} apply={applyFilters} clear={() => {
       download.reset(); setClearVersion(version => version + 1); setParams(new URLSearchParams());
     }} />
-    {result.isPending && <p role="status">Cargando actividad…</p>}
-    {result.isError && <div role="alert">{errorMessage(result.error)}{' '}
-      <button type="button" className="shell-secondary" onClick={() => void result.refetch()}>Reintentar</button></div>}
+    {result.isPending && <QueryNotice state="loading">Actualizando el tablero…</QueryNotice>}
+    {result.isError && <QueryNotice state="error" action="Reintentar" onAction={() => void result.refetch()}>{errorMessage(result.error)}</QueryNotice>}
     {data && !result.isError && <>
-      <dl className="institution-facts">
-        <div><dt>Estudiantes únicos</dt><dd>{data.resumen.estudiantes}</dd></div>
-        <div><dt>Participaciones</dt><dd>{data.resumen.participaciones}</dd></div>
-        <div><dt>Proyectos</dt><dd>{data.resumen.proyectos}</dd></div>
-        <div><dt>Horas internas</dt><dd>{data.resumen.internas}</dd></div>
-        <div><dt>Horas externas</dt><dd>{data.resumen.externas}</dd></div>
-        <div><dt>Cumplimientos con fecha conocida</dt><dd>{data.resumen.cumplimientos_conocidos}</dd></div>
-      </dl>
-      <p>El cumplimiento se cuenta cuando el libro completo del estudiante alcanza por primera vez 300 horas de cada naturaleza.</p>
-      <button type="button" className="shell-secondary" disabled={download.isPending}
-        onClick={() => download.mutate(filterString)}>{download.isPending ? 'Preparando Excel…' : 'Descargar Excel'}</button>
-      {download.error && <p role="alert">{errorMessage(download.error)}</p>}
-      {data.movimientos.length ? <div className="accounts-table-wrap"><table className="accounts-table">
+      <ReportDashboard summary={data.resumen} analytics={data.analitica}
+        selected={filters.get('departamento_id')} select={selectDepartment} period={result.isPlaceholderData ? 'Actualizando indicadores…' : dates || 'Todo el historial'} />
+      <div className="report-detail-heading">
+        <h2>Detalle de movimientos</h2>
+        <p>Consulta las horas acreditadas por estudiante, proyecto y fecha.</p>
+      </div>
+      {data.movimientos.length ? <div className="accounts-table-wrap"><table className="accounts-table stacked-table" role="table" aria-label="Movimientos del informe">
         <thead><tr><th scope="col">Estudiante</th><th scope="col">Proyecto</th><th scope="col">Actividad</th><th scope="col">Horas</th>
           <th scope="col">Academia histórica</th><th scope="col">Clasificación histórica</th><th scope="col">Referencias vigentes</th>
         </tr></thead>
         <tbody>{data.movimientos.map((row, idx) => <tr key={idx}>
-          <th scope="row">{row.estudiante}<small>{row.carnet}</small></th><td>{row.proyecto}</td><td>{row.fecha_horas}</td>
-          <td>{row.horas} · {row.naturaleza}</td>
-          <td>{row.carrera ?? 'Sin dato histórico'}{row.facultad && <small>{row.facultad}</small>}</td>
-          <td>{row.tipo ?? 'Sin dato histórico'} · {row.area ?? 'Sin dato histórico'}{row.area_css && <small>Área CSS original: {row.area_css}</small>}</td>
-          <td>{row.distrito ?? 'Sin distrito'} · {row.estado}</td>
+          <th scope="row"><Link to={{ pathname: '/estudiantes', search: new URLSearchParams({ q: row.carnet }).toString() }}>{row.estudiante}</Link><small>{row.carnet}</small></th>
+          <td data-label="Proyecto"><Link to={{ pathname: '/proyectos', search: new URLSearchParams({ q: row.proyecto.slice(0, 200) }).toString() }}>{row.proyecto}</Link></td><td data-label="Actividad">{row.fecha_horas}</td>
+          <td data-label="Horas">{row.horas} · {row.naturaleza}</td>
+          <td data-label="Academia histórica">{row.carrera ?? 'Sin dato histórico'}{row.facultad && <small>{row.facultad}</small>}</td>
+          <td data-label="Clasificación histórica">{row.tipo ?? 'Sin dato histórico'} · {row.area ?? 'Sin dato histórico'}{row.area_css && <small>Área CSS original: {row.area_css}</small>}</td>
+          <td data-label="Referencias vigentes">{row.distrito ?? 'Sin distrito'} · {projectStates[row.estado] ?? row.estado}</td>
         </tr>)}</tbody>
-      </table></div> : <p>No hay movimientos en esta página.</p>}
-      <nav className="accounts-pagination" aria-label="Páginas del informe"><p>{data.pagina.total} movimientos · Página {page} de {pages}</p>
-        <div><button type="button" className="shell-secondary" disabled={page <= 1} onClick={() => changePage(Math.min(page - 1, pages))}>Anterior</button>
-        <button type="button" className="shell-secondary" disabled={page >= pages} onClick={() => changePage(page + 1)}>Siguiente</button></div>
-      </nav>
+      </table></div> : <QueryNotice state="empty">No hay movimientos para los filtros aplicados.</QueryNotice>}
+      <Pagination page={page} pages={pages} total={data.pagina.total} label="Páginas del informe" singular="movimiento" plural="movimientos" change={changePage} />
     </>}
   </section>;
 }

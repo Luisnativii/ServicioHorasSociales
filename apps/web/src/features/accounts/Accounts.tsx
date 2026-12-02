@@ -79,12 +79,12 @@ export default function Accounts() {
       : query.data.cuentas.length === 0 ? <div className="shell-empty"><h2>No hay cuentas en esta página</h2><p>Actualiza el listado o vuelve a la primera página.</p>
         {page > 1 && <button className="shell-secondary" onClick={() => paginate(1)}>Primera página</button>}</div>
       : <div className="accounts-table-wrap" aria-busy={query.isFetching}>
-        <table className="accounts-table"><caption className="sr-only">Cuentas administradoras y estado de acceso</caption>
+        <table className="accounts-table stacked-table" role="table"><caption className="sr-only">Cuentas administradoras y estado de acceso</caption>
           <thead><tr><th scope="col">Correo electrónico</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
           <tbody>{query.data.cuentas.map(row => <tr key={row.id}>
             <th scope="row">{row.correo}{row.id === session.user?.id && <small>Tu cuenta</small>}</th>
-            <td><span className={row.activo ? 'account-active' : 'account-inactive'}>{row.activo ? 'Activa' : 'Inactiva'}</span></td>
-            <td><button className="account-action" disabled={busy} aria-label={`${row.activo ? 'Desactivar' : 'Activar'} cuenta ${row.correo}`}
+            <td data-label="Estado"><span className="status-tag" data-tone={row.activo ? 'active' : 'neutral'}>{row.activo ? 'Activa' : 'Inactiva'}</span></td>
+            <td><button type="button" className="account-action" data-tone={row.activo ? 'danger' : undefined} disabled={busy} aria-label={`${row.activo ? 'Desactivar' : 'Activar'} cuenta ${row.correo}`}
               onClick={e => choose(row, e.currentTarget)}>{row.activo ? 'Desactivar' : 'Activar'}</button></td>
           </tr>)}</tbody>
         </table>
@@ -114,7 +114,7 @@ export default function Accounts() {
         <div className="shell-dialog-actions">
           <button className="shell-secondary" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>Cancelar</button>
           {uncertain ? <button className="access-primary" disabled={busy} onClick={() => void reconcile()}>{reloading ? 'Actualizando…' : 'Actualizar listado'}</button>
-            : <button className="access-primary" disabled={busy} onClick={() => {
+            : <button className="access-primary" data-tone={selected.activo ? 'danger' : undefined} aria-busy={busy} disabled={busy} onClick={() => {
               if (submitting.current) return; submitting.current = true; setError(''); mutation.mutate(selected);
             }}>{mutation.isPending ? 'Guardando…' : selected.activo ? 'Desactivar cuenta' : 'Activar cuenta'}</button>}
         </div>

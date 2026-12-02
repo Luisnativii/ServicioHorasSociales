@@ -39,10 +39,46 @@ type Row struct {
 	State      string  `json:"estado"`
 }
 
+type Analytics struct {
+	Progress Progress     `json:"avance"`
+	Monthly  []Month      `json:"meses"`
+	Careers  []Breakdown  `json:"carreras"`
+	States   []Breakdown  `json:"estados"`
+	Map      []Department `json:"departamentos"`
+}
+
+type Progress struct {
+	Total    int64 `json:"total"`
+	Zero     int64 `json:"sin_horas"`
+	Active   int64 `json:"en_avance"`
+	Inactive int64 `json:"sin_actividad"`
+	Finished int64 `json:"completos"`
+}
+
+type Month struct {
+	Period   string `json:"periodo"`
+	Internal int64  `json:"internas"`
+	External int64  `json:"externas"`
+}
+
+type Breakdown struct {
+	Label string `json:"nombre"`
+	Total int64  `json:"total"`
+}
+
+type Department struct {
+	ID       string `json:"id"`
+	Code     string `json:"codigo"`
+	Label    string `json:"nombre"`
+	Projects int64  `json:"proyectos"`
+	Hours    int64  `json:"horas"`
+}
+
 type Report struct {
-	Summary Summary `json:"resumen"`
-	Rows    []Row   `json:"movimientos"`
-	Total   int64   `json:"total"`
+	Analytics Analytics `json:"analitica"`
+	Summary   Summary   `json:"resumen"`
+	Rows      []Row     `json:"movimientos"`
+	Total     int64     `json:"total"`
 }
 
 type Repository struct{ pool *pgxpool.Pool }
@@ -65,7 +101,7 @@ WITH filters AS (
 	WHERE (f.date_from IS NULL OR h.fecha_horas>=f.date_from) AND (f.date_to IS NULL OR h.fecha_horas<=f.date_to)
 ), filtered AS (
 	SELECT m.*,s.carnet,s.nombre_completo,p.titulo,p.estado,p.atributos->>'area_css' legacy_area,
-		ca.nombre career,fa.nombre faculty,t.nombre project_type,a.nombre area,d.nombre district
+		ca.nombre career,fa.nombre faculty,t.nombre project_type,a.nombre area,d.nombre district,mu.department_id
 	FROM movement m JOIN public.students s ON s.id=m.student_id
 	JOIN public.projects p ON p.id=m.project_id
 	LEFT JOIN public.geo_districts d ON d.id=p.district_id
@@ -102,29 +138,119 @@ WITH filters AS (
 	  AND (cardinality(f.areas)=0 OR ph.area_id::text=ANY(f.areas))
 )`
 
-const summarySQL = population + `
+const summaryCTEs = `
 , cohort AS (SELECT DISTINCT student_id FROM filtered),
-daily AS (
-	SELECT c.student_id,h.fecha_horas,
-		coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='INTERNA'),0) internal,
-		coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='EXTERNA'),0) external
+book AS MATERIALIZED (
+	SELECT c.student_id,h.fecha_horas,h.horas,h.naturaleza
 	FROM cohort c JOIN public.project_enrollments e ON e.student_id=c.student_id
 	JOIN public.hour_movements h ON h.enrollment_id=e.id
-	GROUP BY c.student_id,h.fecha_horas
+	CROSS JOIN filters f
+	WHERE f.date_to IS NULL OR h.fecha_horas<=f.date_to
+), candidates AS (
+	SELECT student_id FROM book GROUP BY student_id
+	HAVING sum(horas) FILTER (WHERE naturaleza='INTERNA')>=300
+	   AND sum(horas) FILTER (WHERE naturaleza='EXTERNA')>=300
+), daily AS (
+	SELECT b.student_id,b.fecha_horas,
+		coalesce(sum(b.horas) FILTER (WHERE b.naturaleza='INTERNA'),0) internal,
+		coalesce(sum(b.horas) FILTER (WHERE b.naturaleza='EXTERNA'),0) external
+	FROM book b JOIN candidates c USING (student_id)
+	GROUP BY b.student_id,b.fecha_horas
 ), cumulative AS (
 	SELECT student_id,fecha_horas,sum(internal) OVER days internal,sum(external) OVER days external
 	FROM daily WINDOW days AS (PARTITION BY student_id ORDER BY fecha_horas ROWS UNBOUNDED PRECEDING)
 ), first_completion AS (
 	SELECT student_id,min(fecha_horas) completed_at
 	FROM cumulative WHERE internal>=300 AND external>=300 GROUP BY student_id
-)
-SELECT count(*),count(DISTINCT student_id),count(DISTINCT enrollment_id),count(DISTINCT project_id),
-	coalesce(sum(horas) FILTER (WHERE naturaleza='INTERNA'),0),
-	coalesce(sum(horas) FILTER (WHERE naturaleza='EXTERNA'),0),
-	(SELECT count(*) FROM first_completion c CROSS JOIN filters f
-	  WHERE (f.date_from IS NULL OR c.completed_at>=f.date_from)
-	    AND (f.date_to IS NULL OR c.completed_at<=f.date_to))
-FROM filtered`
+), summary AS (
+	SELECT count(*) movements,count(DISTINCT student_id) students,
+		count(DISTINCT enrollment_id) participations,count(DISTINCT project_id) projects,
+		coalesce(sum(horas) FILTER (WHERE naturaleza='INTERNA'),0) internal,
+		coalesce(sum(horas) FILTER (WHERE naturaleza='EXTERNA'),0) external,
+		(SELECT count(*) FROM first_completion c CROSS JOIN filters f
+		  WHERE f.date_from IS NULL OR c.completed_at>=f.date_from) completed
+	FROM filtered
+)`
+
+const summarySQL = population + summaryCTEs + `SELECT * FROM summary`
+
+// The activity breakdowns use the historical dimensions of filtered movements.
+// Progress uses the current career and total hours through the reporting cutoff.
+const analyticsCTEs = `
+, cutoff AS (
+	SELECT coalesce(date_to,(now() AT TIME ZONE 'America/El_Salvador')::date) AS day FROM filters
+), activity AS (
+	SELECT DISTINCT student_id FROM filtered CROSS JOIN cutoff WHERE fecha_horas<=cutoff.day
+), eligible AS (
+	SELECT s.id FROM public.students s CROSS JOIN filters f CROSS JOIN cutoff c
+	WHERE (f.career_id IS NULL OR s.career_id=f.career_id)
+	  AND (
+	    (f.state='' AND f.department_id IS NULL AND f.municipality_id IS NULL
+	      AND f.district_id IS NULL AND f.type_id IS NULL AND cardinality(f.areas)=0)
+	    OR EXISTS (SELECT FROM activity WHERE student_id=s.id)
+	    OR EXISTS (
+	      SELECT FROM public.project_enrollments e JOIN public.projects p ON p.id=e.project_id
+	      LEFT JOIN public.geo_districts d ON d.id=p.district_id
+	      LEFT JOIN public.geo_municipalities mu ON mu.id=d.municipality_id
+	      LEFT JOIN LATERAL (
+	        SELECT x.tipo_id,x.area_id FROM horas_sociales.proyecto_clasificacion x
+	        WHERE (f.type_id IS NOT NULL OR cardinality(f.areas)>0)
+	          AND x.proyecto_id=p.id AND x.vigente_desde <= (c.day::timestamp AT TIME ZONE 'America/El_Salvador')
+	          AND NOT EXISTS (
+	            SELECT FROM horas_sociales.proyecto_clasificacion other
+	            WHERE other.proyecto_id=p.id
+	              AND other.vigente_desde > (c.day::timestamp AT TIME ZONE 'America/El_Salvador')
+	              AND other.vigente_desde < ((c.day+1)::timestamp AT TIME ZONE 'America/El_Salvador'))
+	        ORDER BY x.vigente_desde DESC LIMIT 1
+	      ) cls ON true
+	      WHERE e.student_id=s.id AND e.asignada_en < ((c.day+1)::timestamp AT TIME ZONE 'America/El_Salvador')
+	        AND (f.date_from IS NULL OR e.cerrada_en IS NULL OR e.cerrada_en>=(f.date_from::timestamp AT TIME ZONE 'America/El_Salvador'))
+	        AND (f.state='' OR p.estado=f.state)
+	        AND (f.department_id IS NULL OR mu.department_id=f.department_id)
+	        AND (f.municipality_id IS NULL OR d.municipality_id=f.municipality_id)
+	        AND (f.district_id IS NULL OR d.id=f.district_id)
+	        AND (f.type_id IS NULL OR cls.tipo_id=f.type_id)
+	        AND (cardinality(f.areas)=0 OR cls.area_id::text=ANY(f.areas))
+	    )
+	  )
+), balances AS (
+	SELECT s.id, count(h.id) AS movements,
+	  coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='INTERNA'),0) AS internal,
+	  coalesce(sum(h.horas) FILTER (WHERE h.naturaleza='EXTERNA'),0) AS external
+	FROM eligible s CROSS JOIN cutoff c
+	LEFT JOIN public.project_enrollments e ON e.student_id=s.id
+	LEFT JOIN public.hour_movements h ON h.enrollment_id=e.id AND h.fecha_horas<=c.day
+	GROUP BY s.id
+), progress AS (
+	SELECT count(*) total, count(*) FILTER (WHERE movements=0) sin_horas,
+	  count(*) FILTER (WHERE movements>0 AND (internal<300 OR external<300) AND a.student_id IS NOT NULL) en_avance,
+	  count(*) FILTER (WHERE movements>0 AND (internal<300 OR external<300) AND a.student_id IS NULL) sin_actividad,
+	  count(*) FILTER (WHERE internal>=300 AND external>=300) completos
+	FROM balances b LEFT JOIN activity a ON a.student_id=b.id
+), monthly AS (
+	SELECT to_char(fecha_horas,'YYYY-MM') periodo,
+	  coalesce(sum(horas) FILTER (WHERE naturaleza='INTERNA'),0) internas,
+	  coalesce(sum(horas) FILTER (WHERE naturaleza='EXTERNA'),0) externas
+	FROM filtered GROUP BY 1
+), careers AS (
+	SELECT coalesce(career,'Sin dato histórico') nombre, sum(horas) total FROM filtered GROUP BY 1
+), states AS (
+	SELECT estado nombre,count(DISTINCT project_id) total FROM filtered GROUP BY 1
+), geography AS (
+	SELECT coalesce(d.id::text,'') id,coalesce(d.codigo,'') codigo,coalesce(d.nombre,'Sin distrito vinculado') nombre,
+	  count(DISTINCT f.project_id) proyectos,sum(f.horas) horas
+	FROM filtered f LEFT JOIN public.geo_departments d ON d.id=f.department_id GROUP BY 1,2,3
+), analytics AS (
+SELECT jsonb_build_object(
+	'avance',(SELECT to_jsonb(p) FROM progress p),
+	'meses',coalesce((SELECT jsonb_agg(m ORDER BY periodo) FROM monthly m),'[]'::jsonb),
+	'carreras',coalesce((SELECT jsonb_agg(c ORDER BY total DESC,nombre) FROM careers c),'[]'::jsonb),
+	'estados',coalesce((SELECT jsonb_agg(s ORDER BY total DESC,nombre) FROM states s),'[]'::jsonb),
+	'departamentos',coalesce((SELECT jsonb_agg(g ORDER BY proyectos DESC,nombre) FROM geography g),'[]'::jsonb)
+) payload
+)`
+
+const dashboardSQL = population + summaryCTEs + analyticsCTEs + `SELECT summary.*, analytics.payload FROM summary CROSS JOIN analytics`
 
 func (r *Repository) Query(ctx context.Context, f Filter, limit int, offset int64, export bool) (Report, error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -137,9 +263,14 @@ func (r *Repository) Query(ctx context.Context, f Filter, limit int, offset int6
 	}
 	args := []any{f.From, f.To, f.State, f.Department, f.Municipality, f.District, f.Career, f.Type, f.Areas}
 	report := Report{Rows: make([]Row, 0)}
-	err = tx.QueryRow(ctx, summarySQL, args...).Scan(&report.Total, &report.Summary.Students, &report.Summary.Participations,
-		&report.Summary.Projects, &report.Summary.Internal, &report.Summary.External, &report.Summary.Completed)
-	if err != nil {
+	fields := []any{&report.Total, &report.Summary.Students, &report.Summary.Participations,
+		&report.Summary.Projects, &report.Summary.Internal, &report.Summary.External, &report.Summary.Completed}
+	query := summarySQL
+	if !export {
+		query = dashboardSQL
+		fields = append(fields, &report.Analytics)
+	}
+	if err = tx.QueryRow(ctx, query, args...).Scan(fields...); err != nil {
 		return Report{}, err
 	}
 	if export && report.Total > ExportLimit {
