@@ -83,7 +83,7 @@ function Detail({ student, edit }: { student: StudentDetail; edit: () => void })
         <div className="record-email"><dt>Correo institucional</dt><dd>{student.correo_institucional}</dd></div>
       </dl>
     </section>
-    <Hours key={student.id} student={student.id} />
+    <Hours key={student.id} student={student.id} carnet={student.carnet} />
     <Participations key={student.id} view="estudiante" id={student.id} eligible={student.activo} />
     <details className="institution-panel disclosure">
       <summary>Historial académico</summary>

@@ -1,88 +1,108 @@
 package reportes
 
 import (
-	"archive/zip"
-	"bufio"
-	"encoding/xml"
-	"fmt"
 	"io"
-	"strconv"
+	"maps"
+	"slices"
+	"strings"
+
+	"horas-sociales/api/internal/platform/workbook"
 )
 
-const xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
-const mainNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-const relNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-const pkgRelNS = "http://schemas.openxmlformats.org/package/2006/relationships"
-
 func WriteXLSX(out io.Writer, report Report, filter Filter) error {
-	z := zip.NewWriter(out)
-	for _, part := range []struct{ path, data string }{
-		{"[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`},
-		{"_rels/.rels", `<Relationships xmlns="` + pkgRelNS + `"><Relationship Id="rId1" Type="` + relNS + `/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
-		{"xl/workbook.xml", `<workbook xmlns="` + mainNS + `" xmlns:r="` + relNS + `"><sheets><sheet name="Resumen" sheetId="1" r:id="rId1"/><sheet name="Movimientos" sheetId="2" r:id="rId2"/></sheets></workbook>`},
-		{"xl/_rels/workbook.xml.rels", `<Relationships xmlns="` + pkgRelNS + `"><Relationship Id="rId1" Type="` + relNS + `/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="` + relNS + `/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`},
-	} {
-		w, err := z.Create(part.path)
-		if err != nil {
-			return err
+	b := workbook.New()
+	b.AddSheet(workbook.Movements)
+	b.Widths(workbook.Summary, 35, 34, 13, 17, 17, 17, 13, 34, 16)
+	b.Title(workbook.Summary, "Actividad de horas sociales", "Portal de Horas Sociales · Selección exportada desde Reportes", 9)
+	b.Cards(workbook.Summary, 5,
+		workbook.Metric{Label: "Horas acreditadas", Value: report.Summary.Internal + report.Summary.External},
+		workbook.Metric{Label: "Estudiantes con actividad", Value: report.Summary.Students},
+		workbook.Metric{Label: "Proyectos con actividad", Value: report.Summary.Projects},
+		workbook.Metric{Label: "Cumplimientos fechados", Value: report.Summary.Completed},
+	)
+	b.Note(workbook.Summary, 8, 9, "Las cifras y gráficos corresponden a los movimientos que coinciden con los filtros de la descarga.")
+
+	monthly := map[string]workbook.Month{}
+	careers := map[string]int64{}
+	details := make([][]any, 0, len(report.Rows))
+	for _, row := range report.Rows {
+		period := row.Date
+		if len(row.Date) >= 7 {
+			period = row.Date[:7]
 		}
-		if _, err = io.WriteString(w, xmlHeader+part.data); err != nil {
-			return err
+		month := monthly[period]
+		month.Period = period
+		if row.Nature == "INTERNA" {
+			month.Internal += int64(row.Hours)
+		} else {
+			month.External += int64(row.Hours)
 		}
+		monthly[period] = month
+		career := history(row.Career)
+		careers[career] += int64(row.Hours)
+		details = append(details, []any{row.Carnet, row.Student, row.Project, workbook.Date(row.Date), int64(row.Hours),
+			workbook.Nature(row.Nature), history(row.Faculty), career, history(row.Type), history(row.Area),
+			optional(row.LegacyArea), optional(row.District), row.State})
+	}
+	months := make([]workbook.Month, 0, len(monthly))
+	for _, key := range slices.Sorted(maps.Keys(monthly)) {
+		months = append(months, monthly[key])
+	}
+	careerNames := slices.SortedFunc(maps.Keys(careers), func(a, b string) int {
+		if careers[a] == careers[b] {
+			return strings.Compare(a, b)
+		}
+		if careers[a] > careers[b] {
+			return -1
+		}
+		return 1
+	})
+	careerRows := make([][]any, 0, len(careerNames))
+	for _, name := range careerNames {
+		careerRows = append(careerRows, []any{name, careers[name]})
 	}
 
-	w, err := startSheet(z, "xl/worksheets/sheet1.xml")
-	if err != nil {
-		return err
+	const dataRow = 30
+	b.Table(workbook.Summary, "IndicadoresActividad", 1, dataRow, []any{"Indicador", "Valor"}, [][]any{
+		{"Horas internas", report.Summary.Internal}, {"Horas externas", report.Summary.External},
+		{"Participaciones", report.Summary.Participations}, {"Movimientos", report.Total},
+	})
+	b.Table(workbook.Summary, "FiltrosActividad", 1, dataRow+7, []any{"Filtro aplicado", "Selección"}, filterRows(filter))
+	b.Months(workbook.Summary, "EvolucionActividad", 4, dataRow, months)
+	b.Table(workbook.Summary, "HorasPorCarrera", 8, dataRow, []any{"Carrera histórica", "Horas"}, careerRows)
+	b.Trend(workbook.Summary, "A10", workbook.Summary, 4, dataRow, months)
+	b.Distribution(workbook.Summary, "E10", workbook.Summary, "Horas por carrera · hasta 8 categorías", 8, dataRow, min(len(careerRows), 8))
+	if len(details) == 0 {
+		b.Note(workbook.Summary, 11, 9, "No hay movimientos con los filtros aplicados.")
 	}
-	for i, row := range [][]any{
-		{"Indicador", "Valor"},
-		{"Estudiantes únicos", report.Summary.Students},
-		{"Participaciones", report.Summary.Participations},
-		{"Proyectos", report.Summary.Projects},
-		{"Horas internas", report.Summary.Internal},
-		{"Horas externas", report.Summary.External},
-		{"Cumplimientos con fecha conocida", report.Summary.Completed},
-		{"Movimientos", report.Total},
-		{"Fecha de actividad desde", filter.From},
-		{"Fecha de actividad hasta", filter.To},
-		{"Estado vigente", filter.State},
-		{"Departamento vigente (UUID)", filter.Department},
-		{"Municipio vigente (UUID)", filter.Municipality},
-		{"Distrito vigente (UUID)", filter.District},
-		{"Carrera histórica (UUID)", filter.Career},
-		{"Tipo histórico (UUID)", filter.Type},
-	} {
-		if err = writeRow(w, i+1, row...); err != nil {
-			return err
+
+	b.Widths(workbook.Movements, 15, 39, 52, 20, 10, 15, 43, 36, 28, 30, 30, 23, 19)
+	b.Title(workbook.Movements, "Movimientos de horas", "Detalle de la selección exportada · la fecha corresponde a la actividad", 13)
+	b.Table(workbook.Movements, "MovimientosActividad", 1, 5, []any{"Carnet", "Estudiante", "Proyecto", "Fecha de actividad",
+		"Horas", "Naturaleza", "Facultad histórica", "Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Municipio de ejecución", "Estado vigente"}, details)
+	b.Freeze(workbook.Movements, 5)
+	return b.Write(out)
+}
+
+func filterRows(filter Filter) [][]any {
+	fields := [][2]string{
+		{"Actividad desde", filter.From}, {"Actividad hasta", filter.To}, {"Estado vigente", filter.State},
+		{"Departamento vigente", filter.Department}, {"Agrupación territorial", filter.Municipality}, {"Municipio de ejecución", filter.District},
+		{"Carrera histórica", filter.Career}, {"Tipo histórico", filter.Type},
+	}
+	for _, area := range filter.Areas {
+		fields = append(fields, [2]string{"Área histórica", area})
+	}
+	rows := make([][]any, 0, len(fields))
+	for _, field := range fields {
+		if field[1] != "" {
+			rows = append(rows, []any{field[0], field[1]})
 		}
 	}
-	for i, area := range filter.Areas {
-		if err = writeRow(w, 17+i, "Área histórica (UUID)", area); err != nil {
-			return err
-		}
+	if len(rows) == 0 {
+		return [][]any{{"Período", "Todo el historial"}}
 	}
-	if err = finishSheet(w); err != nil {
-		return err
-	}
-	w, err = startSheet(z, "xl/worksheets/sheet2.xml")
-	if err != nil {
-		return err
-	}
-	if err = writeRow(w, 1, "Carnet", "Estudiante", "Proyecto", "Fecha de actividad", "Horas", "Naturaleza", "Facultad histórica",
-		"Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Distrito vigente", "Estado vigente"); err != nil {
-		return err
-	}
-	for i, row := range report.Rows {
-		if err = writeRow(w, i+2, row.Carnet, row.Student, row.Project, row.Date, int64(row.Hours), row.Nature, history(row.Faculty),
-			history(row.Career), history(row.Type), history(row.Area), optional(row.LegacyArea), optional(row.District), row.State); err != nil {
-			return err
-		}
-	}
-	if err = finishSheet(w); err != nil {
-		return err
-	}
-	return z.Close()
+	return rows
 }
 
 func history(value *string) string {
@@ -97,52 +117,4 @@ func optional(value *string) string {
 		return ""
 	}
 	return *value
-}
-
-func startSheet(z *zip.Writer, path string) (*bufio.Writer, error) {
-	out, err := z.Create(path)
-	if err != nil {
-		return nil, err
-	}
-	w := bufio.NewWriter(out)
-	_, err = w.WriteString(xmlHeader + `<worksheet xmlns="` + mainNS + `"><sheetData>`)
-	return w, err
-}
-
-func finishSheet(w *bufio.Writer) error {
-	if _, err := w.WriteString("</sheetData></worksheet>"); err != nil {
-		return err
-	}
-	return w.Flush()
-}
-
-func writeRow(w *bufio.Writer, index int, fields ...any) error {
-	number := strconv.Itoa(index)
-	if _, err := w.WriteString(`<row r="` + number + `">`); err != nil {
-		return err
-	}
-	for i, field := range fields {
-		reference := string(rune('A'+i)) + number
-		switch v := field.(type) {
-		case string:
-			// Even leading formula characters are stored verbatim as inline text.
-			if _, err := w.WriteString(`<c r="` + reference + `" t="inlineStr"><is><t xml:space="preserve">`); err != nil {
-				return err
-			}
-			if err := xml.EscapeText(w, []byte(v)); err != nil {
-				return err
-			}
-			if _, err := w.WriteString("</t></is></c>"); err != nil {
-				return err
-			}
-		case int64:
-			if _, err := w.WriteString(`<c r="` + reference + `" t="n"><v>` + strconv.FormatInt(v, 10) + `</v></c>`); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("tipo de celda no admitido: %T", field)
-		}
-	}
-	_, err := w.WriteString("</row>")
-	return err
 }

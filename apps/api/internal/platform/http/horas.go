@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 func HorasRoutes(repo *horas.Repository, enabled bool) func(chi.Router) {
 	return func(r chi.Router) {
 		r.Get("/estudiantes/{id}/horas", listHours(repo))
+		r.Get("/estudiantes/{id}/horas.xlsx", exportHours(repo))
 		r.Post("/proyectos/{id}/participaciones/{participacion}/horas", registerHours(repo, enabled))
 	}
 }
@@ -48,12 +50,44 @@ func listHours(repo *horas.Repository) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		items, progress, total, err := repo.List(ctx, student, page.PageSize, page.Offset)
+		ledger, err := repo.List(ctx, student, page.PageSize, page.Offset, false)
 		writeHours(w, r, http.StatusOK, struct {
 			Items    []horas.Movement `json:"movimientos"`
 			Progress horas.Progress   `json:"avance"`
 			Page     paginaCatalogo   `json:"pagina"`
-		}{items, progress, paginaCatalogo{page.Page, page.PageSize, total}}, err)
+			Monthly  []horas.Month    `json:"meses"`
+		}{ledger.Items, ledger.Progress, paginaCatalogo{page.Page, page.PageSize, ledger.Total}, ledger.Monthly}, err)
+	}
+}
+
+func exportHours(repo *horas.Repository) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		student, err := catalogoUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			WriteInputError(w, r, err)
+			return
+		}
+		if r.URL.RawQuery != "" {
+			WriteError(w, r, "bad_request")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		result, err := repo.List(ctx, student, horas.ExportLimit, 0, true)
+		if err != nil {
+			writeHours(w, r, http.StatusOK, nil, err)
+			return
+		}
+		if result.Total > horas.ExportLimit {
+			WriteError(w, r, "payload_too_large")
+			return
+		}
+		var content bytes.Buffer
+		if err = horas.WriteXLSX(&content, result); err != nil {
+			WriteError(w, r, "internal_error")
+			return
+		}
+		writeXLSX(w, &content, "resumen-horas-"+result.Profile.Carnet+".xlsx")
 	}
 }
 
