@@ -3,10 +3,14 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react
 import { useSession } from './session';
 import { navigation } from './navigation';
 
+const navGroups = ['Gestión', 'Catálogos', 'Sistema'] as const;
+const quickPaths = ['/', '/estudiantes', '/proyectos', '/reportes'];
+const menuItems = navigation.filter(item => item.path !== '/sistema/estado');
+
 export function SessionGuard() {
   const session = useSession();
   const location = useLocation();
-  if (session.status === 'anonymous') return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (session.status === 'anonymous') return <Navigate to="/login" replace state={{ from: { pathname: location.pathname, search: location.search } }} />;
   if (session.status === 'loading') return <main className="archivo-message"><div role="status"><h1>Comprobando sesión…</h1></div></main>;
   if (session.status === 'error') return <main className="archivo-message"><section>
     <h1>No pudimos comprobar tu sesión</h1><p role="alert">Revisa tu conexión antes de continuar.</p>
@@ -44,10 +48,12 @@ export default function AdminLayout() {
 
   function links() {
     return <nav aria-label="Navegación principal" className="shell-nav">
-      {navigation.map(item => <NavLink key={item.path} to={item.path} end onClick={() => {
-        if (menu.current?.open) { navigatingMenu.current = true; menu.current.close(); }
-      }}
-        className={({ isActive }) => isActive ? 'shell-nav-link active' : 'shell-nav-link'}>{item.label}</NavLink>)}
+      {navGroups.map(group => <div className="shell-nav-group" key={group}>
+        <p className="shell-nav-label">{group}</p>
+        {menuItems.filter(item => item.group === group).map(item => <NavLink key={item.path} to={item.path} end onClick={() => {
+          if (menu.current?.open) { navigatingMenu.current = true; menu.current.close(); }
+        }} className="shell-nav-link">{item.label}</NavLink>)}
+      </div>)}
     </nav>;
   }
 
@@ -63,9 +69,8 @@ export default function AdminLayout() {
     <a href="#contenido" className="skip-link">Saltar al contenido</a>
     <aside className="shell-sidebar" aria-label="Menú del portal">
       <Brand />
-      <div className="shell-nav-section"><p className="access-eyebrow">Espacio de trabajo</p>{links()}</div>
+      <div className="shell-nav-section">{links()}</div>
       <div className="shell-sidebar-bottom">
-        <p>Administración</p>
         <button ref={logoutButton} type="button" className="shell-logout" disabled={leaving}
           onClick={() => { logoutOpener.current = logoutButton.current; logoutDialog.current?.showModal(); }}>{leaving ? 'Cerrando sesión…' : 'Cerrar sesión'}</button>
         <small>{import.meta.env.VITE_APP_VERSION || '0.0.1'}-dev</small>
@@ -76,15 +81,20 @@ export default function AdminLayout() {
         <button ref={menuButton} className="shell-menu-button" aria-haspopup="dialog" aria-controls="menu-movil"
           onClick={() => menu.current?.showModal()}>Menú</button>
         <p className="shell-section-title">{current?.title ?? 'Página no disponible'}</p>
+        <span className="shell-mobile-brand" aria-hidden="true">Horas Sociales</span>
         <div className="shell-account"><span className="shell-account-dot" aria-hidden="true" /><span>{session.user?.correo}</span><small>ADMIN</small></div>
       </header>
+      <nav className="shell-quick-nav" aria-label="Accesos frecuentes">
+        {navigation.filter(item => quickPaths.includes(item.path)).map(item =>
+          <NavLink key={item.path} to={item.path} end>{item.label}</NavLink>)}
+      </nav>
       <main id="contenido" ref={main} tabIndex={-1} className="shell-content"><Outlet /></main>
       <footer className="shell-footer">Portal de Horas Sociales</footer>
     </div>
 
     <dialog id="menu-movil" ref={menu} className="shell-mobile-menu" aria-labelledby="menu-title"
       onClose={() => { if (navigatingMenu.current) { navigatingMenu.current = false; main.current?.focus(); } else menuButton.current?.focus(); }}>
-      <div className="shell-dialog-top"><h2 id="menu-title">Navegación</h2><button autoFocus onClick={() => menu.current?.close()}>Cerrar menú</button></div>
+      <div className="shell-dialog-top"><h2 id="menu-title">Navegación</h2><button type="button" className="shell-secondary" autoFocus onClick={() => menu.current?.close()}>Cerrar menú</button></div>
       {links()}
       <button className="shell-logout" onClick={() => { menu.current?.close(); logoutOpener.current = menuButton.current; logoutDialog.current?.showModal(); }}>Cerrar sesión</button>
     </dialog>
@@ -94,23 +104,37 @@ export default function AdminLayout() {
       <p id="logout-description">Para volver a entrar necesitarás tu correo y contraseña.</p>
       <div className="shell-dialog-actions">
         <button className="shell-secondary" autoFocus onClick={() => logoutDialog.current?.close()}>Seguir aquí</button>
-        <button className="access-primary" disabled={leaving} onClick={() => void logout()}>Cerrar sesión</button>
+        <button className="access-primary" aria-busy={leaving} disabled={leaving} onClick={() => void logout()}>Cerrar sesión</button>
       </div>
     </dialog>
   </div>;
 }
 
 export function Home() {
+  const navigate = useNavigate();
   return <section className="shell-home">
-    <p className="access-eyebrow">Administración</p>
-    <h1>Tu espacio de trabajo</h1>
-    <p className="shell-lead">Bienvenido al Portal de Horas Sociales.</p>
-    <div className="shell-empty">
-      <span className="empty-rule" aria-hidden="true" />
-      <h2>Cuentas administradoras</h2>
-      <p>Consulta las cuentas con acceso al portal y administra su estado.</p>
-      <Link className="shell-text-link" to="/administradores">Ver administradores <span aria-hidden="true">→</span></Link>
+    <div className="home-feature">
+      <div className="home-intro">
+        <h1>Tu espacio de trabajo</h1>
+        <p className="shell-lead">Encuentra un expediente para consultar su avance, asignar un proyecto o acreditar horas.</p>
+        <form className="home-search search-control" onSubmit={event => {
+          event.preventDefault();
+          const query = String(new FormData(event.currentTarget).get('q') ?? '').trim();
+          navigate({ pathname: '/estudiantes', search: query ? new URLSearchParams({ q: query }).toString() : '' });
+        }}>
+          <label htmlFor="home-student-search">Nombre o carnet
+            <input id="home-student-search" name="q" type="search" placeholder="Ej. 00012345" maxLength={100} />
+          </label>
+          <button className="access-primary" type="submit">Buscar estudiante</button>
+        </form>
+      </div>
+      <Link className="home-new shell-text-link" to="/estudiantes?vista=alta">Nuevo expediente <span aria-hidden="true">→</span></Link>
     </div>
+    <section className="home-destinations" aria-label="Gestión del servicio social">
+      <Link to="/proyectos"><h2>Proyectos</h2><p>Revisa cupos, asignaciones y cierres.</p><span aria-hidden="true">→</span></Link>
+      <Link to="/instituciones"><h2>Instituciones</h2><p>Consulta sedes y contactos.</p><span aria-hidden="true">→</span></Link>
+      <Link to="/reportes"><h2>Reportes</h2><p>Filtra la actividad y descarga Excel.</p><span aria-hidden="true">→</span></Link>
+    </section>
   </section>;
 }
 

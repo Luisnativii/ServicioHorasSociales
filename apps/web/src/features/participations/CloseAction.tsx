@@ -59,7 +59,7 @@ export default function CloseAction({ project, enrollment, action }: { project: 
   }
 
   return <>
-    <button type="button" className="shell-secondary" onClick={() => {
+    <button type="button" className="shell-secondary" data-tone={required ? 'danger' : undefined} onClick={() => {
       close.reset();
       form.current?.reset();
       dialog.current?.showModal();
@@ -83,7 +83,7 @@ export default function CloseAction({ project, enrollment, action }: { project: 
         {close.error && <p role="alert" className="access-error">{failure(close.error)}</p>}
         <div className="institution-actions">
           <button type="button" className="shell-secondary" disabled={close.isPending} onClick={() => dialog.current?.close()}>Volver sin guardar</button>
-          <button type="submit" className="access-primary" disabled={close.isPending}>{close.isPending ? 'Guardando…' : 'Confirmar cierre'}</button>
+          <button type="submit" className="access-primary" data-tone="danger" aria-busy={close.isPending} disabled={close.isPending}>{close.isPending ? 'Guardando…' : 'Confirmar cierre'}</button>
         </div>
       </form>
     </dialog>

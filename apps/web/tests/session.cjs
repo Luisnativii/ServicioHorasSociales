@@ -143,6 +143,9 @@ test('successful login response without a usable cookie does not authenticate', 
 
 test('return destination is restricted to implemented private routes', () => {
   for (const route of navigation) assert.equal(authorizedDestination(route.path), route.path);
+  assert.equal(authorizedDestination({ pathname: '/estudiantes', search: '?q=00012345' }), '/estudiantes?q=00012345');
+  assert.equal(authorizedDestination({ pathname: '//attacker.test', search: '?q=1' }), '/');
+  assert.equal(authorizedDestination({ pathname: '/proyectos', search: '//attacker.test' }), '/proyectos');
   for (const value of ['https://attacker.test', '//attacker.test', '/login', '/participaciones', '/sistema/estado?to=elsewhere', undefined]) {
     assert.equal(authorizedDestination(value), '/');
   }

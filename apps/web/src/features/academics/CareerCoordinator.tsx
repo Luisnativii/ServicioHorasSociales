@@ -86,11 +86,11 @@ export default function CareerCoordinator({ career }: { career: Career }) {
         {invalid && <p role="alert">Escribe un nombre válido de hasta 200 caracteres.</p>}
         {save.isError && <p role="alert">{saveError(save.error)}</p>}
         <div className="career-coordinator-actions">
-          <button type="submit" className="shell-secondary" disabled={save.isPending}>
-            {save.isPending ? 'Guardando…' : 'Guardar nombre'}
-          </button>
           <button type="button" className="shell-secondary" disabled={save.isPending}
             onClick={() => { restoreFocus.current = true; setDraft(null); }}>Cancelar</button>
+          <button type="submit" className="access-primary" aria-busy={save.isPending} disabled={save.isPending}>
+            {save.isPending ? 'Guardando…' : 'Guardar nombre'}
+          </button>
         </div>
       </form>}
       {notice && <p role="status">{notice}</p>}

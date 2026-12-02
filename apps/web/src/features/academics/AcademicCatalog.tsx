@@ -84,10 +84,14 @@ export default function AcademicCatalog() {
   const pages = total === undefined ? 1 : Math.max(1, Math.ceil(total / size));
 
   return <section className="accounts-page">
-    <h1>Catálogo académico</h1>
-    <p className="shell-lead">Consulta las facultades y carreras que mantiene el equipo del core.</p>
+    <header className="page-heading">
+      <div>
+        <h1>Catálogo académico</h1>
+        <p className="shell-lead">Aquí puedes consultar las facultades y carreras que usa el portal. Al elegir una carrera en un expediente, su facultad se completa automáticamente.</p>
+      </div>
+    </header>
 
-    <nav className="academic-views" aria-label="Vista del catálogo">
+    <nav className="academic-views" aria-label="Facultades y carreras">
       <Link to={path} aria-current={kind === 'facultades' ? 'page' : undefined}>Facultades</Link>
       <Link to={`${path}?vista=carreras`} aria-current={kind === 'carreras' ? 'page' : undefined}>Carreras</Link>
     </nav>
@@ -119,7 +123,7 @@ export default function AcademicCatalog() {
       <label>Nombre de {kind === 'facultades' ? 'la facultad' : 'la carrera'}
         <input key={`${kind}:${search}`} name="q" type="search" defaultValue={search} />
       </label>
-      <button type="submit" className="shell-secondary">Buscar</button>
+      <button type="submit" className="access-primary">Buscar</button>
       {search && <button type="button" className="shell-secondary" onClick={() => updateFilters({ q: null })}>Limpiar búsqueda</button>}
       <label className="academic-checkbox">
         <input type="checkbox" checked={includeInactive} onChange={event => updateFilters({
@@ -148,7 +152,7 @@ export default function AcademicCatalog() {
         {page > 1 && <button type="button" className="shell-secondary" onClick={() => updateFilters({})}>Primera página</button>}
       </div>
       : <div className="accounts-table-wrap" aria-busy={listing.isFetching}>
-        <table className="accounts-table academic-table">
+        <table className="accounts-table academic-table stacked-table" role="table">
           <caption className="sr-only">{kind === 'facultades' ? 'Facultades' : 'Carreras'} del catálogo académico</caption>
           <thead><tr>
             <th scope="col">Nombre</th><th scope="col">Estado</th>
@@ -156,7 +160,7 @@ export default function AcademicCatalog() {
           </tr></thead>
           <tbody>{listing.data.entries.map(entry => <tr key={entry.id}>
             <th scope="row"><Link to={detailLink(entry.id)}>{entry.nombre}</Link></th>
-            <td><EntryState active={entry.activo} />
+            <td data-label="Estado"><EntryState active={entry.activo} />
               {'facultad_activa' in entry && !entry.facultad_activa && <small>Facultad inactiva</small>}
             </td>
             {kind === 'facultades' && <td><Link to={careersLink(entry.id, entry.activo)} aria-label={`Ver carreras de ${entry.nombre}`}>Ver carreras</Link></td>}

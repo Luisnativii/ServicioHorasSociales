@@ -75,7 +75,7 @@ export default function InstitutionForm({ institution, onCancel, onSaved }: Prop
     save.mutate({ nombre, distrito_id, contacto });
   }
 
-  return <section className="institution-panel" aria-labelledby="institution-form-title">
+  return <section className="institution-panel form-panel" aria-labelledby="institution-form-title">
     <h2 id="institution-form-title" tabIndex={-1}>{institution ? 'Editar institución' : 'Nueva institución'}</h2>
     <form className="institution-form" onSubmit={submit}>
       <fieldset disabled={save.isPending}>
@@ -116,8 +116,8 @@ export default function InstitutionForm({ institution, onCancel, onSaved }: Prop
       {validation && <p className="access-error" role="alert">{validation}</p>}
       {save.error && <p className="access-error" role="alert">{institutionError(save.error)}</p>}
       <div className="institution-actions">
-        <button type="submit" className="access-primary" disabled={save.isPending}>{save.isPending ? 'Guardando…' : 'Guardar institución'}</button>
         <button type="button" className="shell-secondary" disabled={save.isPending} onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="access-primary" aria-busy={save.isPending} disabled={save.isPending}>{save.isPending ? 'Guardando…' : 'Guardar institución'}</button>
       </div>
     </form>
   </section>;
