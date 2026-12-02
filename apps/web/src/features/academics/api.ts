@@ -17,6 +17,19 @@ export async function listCatalog(kind: CatalogKind, params: URLSearchParams, si
   return { entries: result.carreras, pagination: result.pagina };
 }
 
+export async function listAllCatalog(kind: CatalogKind, filters: URLSearchParams, signal: AbortSignal) {
+  const params = new URLSearchParams(filters);
+  const entries = new Map<string, CatalogEntry>();
+  const pageSize = 100;
+  params.set('page_size', String(pageSize));
+  for (let page = 1; ; page++) {
+    params.set('page', String(page));
+    const result = await listCatalog(kind, params, signal);
+    for (const entry of result.entries) entries.set(entry.id, entry);
+    if (!result.entries.length || page * pageSize >= result.pagination.total) return [...entries.values()];
+  }
+}
+
 export function getCatalogEntry(kind: CatalogKind, id: string, signal: AbortSignal) {
   return api.request<CatalogEntry>(`${base}/${kind}/${encodeURIComponent(id)}`, { signal });
 }
