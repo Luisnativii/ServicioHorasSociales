@@ -31,7 +31,7 @@ db_sql() {
   dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' sh "$@"
 }
 dc config --quiet
-dc up -d --wait --wait-timeout 180 db
+dc up -d --build --wait --wait-timeout 180 db
 if [ "$bootstrap" = core-demo ] && [ "$(db_sql -Atc 'SELECT current_database()')" != "$database" ]; then
   echo 'La demostración requiere la base horas_sociales_demo.' >&2
   exit 1

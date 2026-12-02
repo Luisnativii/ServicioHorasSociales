@@ -1,13 +1,14 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: hs-core-local-db:${APP_VERSION:-0.0.1}
+    build:
+      context: .
+      dockerfile: deploy/docker/core-postgres.Dockerfile
     environment:
       TZ: America/El_Salvador
       PGTZ: America/El_Salvador
     volumes: !override
       - pgdata:/var/lib/postgresql/data
-      - ./deploy/core-local/migrations:/opt/core-migrations:ro
-      - ./deploy/core-local/init-db.sh:/docker-entrypoint-initdb.d/10-core.sh:ro
     healthcheck:
       test:
         - CMD-SHELL
