@@ -3,10 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, NetworkError } from '../../lib/api';
 import CareerCoordinator from './CareerCoordinator';
-import { getCatalogEntry, listCatalog, type CatalogKind } from './api';
+import { getCatalogEntry, listAllCatalog, type CatalogKind } from './api';
 
 const path = '/catalogos/academico';
-const pageSizes = [10, 25, 50];
 type Changes = Record<string, string | null>;
 
 function catalogError(error: Error) {
@@ -26,19 +25,15 @@ export default function AcademicCatalog() {
   const facultyId = kind === 'carreras' ? params.get('facultad_id') ?? '' : '';
   const search = params.get('q') ?? '';
   const includeInactive = params.get('incluir_inactivas') === 'true';
-  const requestedPage = Number(params.get('page') ?? '1');
-  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const requestedSize = Number(params.get('page_size') ?? '25');
-  const size = pageSizes.includes(requestedSize) ? requestedSize : 25;
 
-  const filters = new URLSearchParams({ page: String(page), page_size: String(size) });
+  const filters = new URLSearchParams();
   if (search) filters.set('q', search);
   if (includeInactive) filters.set('incluir_inactivas', 'true');
   if (facultyId) filters.set('facultad_id', facultyId);
 
   const listing = useQuery({
     queryKey: ['academic-catalog', 'list', kind, filters.toString()],
-    queryFn: ({ signal }) => listCatalog(kind, filters, signal),
+    queryFn: ({ signal }) => listAllCatalog(kind, filters, signal),
   });
   const detail = useQuery({
     queryKey: ['academic-catalog', 'detail', kind, selected],
@@ -59,7 +54,7 @@ export default function AcademicCatalog() {
 
   function nextParams(changes: Changes) {
     const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries(changes)) {
+    for (const [key, value] of Object.entries({ page: null, page_size: null, ...changes })) {
       if (value) next.set(key, value);
       else next.delete(key);
     }
@@ -67,7 +62,7 @@ export default function AcademicCatalog() {
   }
 
   function updateFilters(changes: Changes) {
-    setParams(nextParams({ page: null, detalle: null, ...changes }));
+    setParams(nextParams({ detalle: null, ...changes }));
   }
 
   function detailLink(id: string) {
@@ -80,8 +75,7 @@ export default function AcademicCatalog() {
     return { pathname: path, search: next.toString() };
   }
 
-  const total = listing.data?.pagination.total;
-  const pages = total === undefined ? 1 : Math.max(1, Math.ceil(total / size));
+  const total = listing.data?.length;
 
   return <section className="accounts-page">
     <header className="page-heading">
@@ -130,11 +124,6 @@ export default function AcademicCatalog() {
           incluir_inactivas: event.target.checked ? 'true' : null,
         })} /> Incluir inactivas
       </label>
-      <label>Resultados por página
-        <select value={size} onChange={event => updateFilters({ page_size: event.target.value })}>
-          {pageSizes.map(value => <option key={value}>{value}</option>)}
-        </select>
-      </label>
     </form>
 
     {facultyId && <div className="academic-faculty-filter">
@@ -147,9 +136,8 @@ export default function AcademicCatalog() {
         <p>{catalogError(listing.error)}</p>
         <button type="button" className="shell-secondary" onClick={() => void listing.refetch()}>Reintentar listado</button>
       </div>
-      : listing.data.entries.length === 0 ? <div className="shell-empty">
-        <h2>No hay {kind} en esta página</h2>
-        {page > 1 && <button type="button" className="shell-secondary" onClick={() => updateFilters({})}>Primera página</button>}
+      : listing.data.length === 0 ? <div className="shell-empty">
+        <h2>No hay {kind} que coincidan con los filtros</h2>
       </div>
       : <div className="accounts-table-wrap" aria-busy={listing.isFetching}>
         <table className="accounts-table academic-table stacked-table" role="table">
@@ -158,7 +146,7 @@ export default function AcademicCatalog() {
             <th scope="col">Nombre</th><th scope="col">Estado</th>
             {kind === 'facultades' && <th scope="col">Carreras</th>}
           </tr></thead>
-          <tbody>{listing.data.entries.map(entry => <tr key={entry.id}>
+          <tbody>{listing.data.map(entry => <tr key={entry.id}>
             <th scope="row"><Link to={detailLink(entry.id)}>{entry.nombre}</Link></th>
             <td data-label="Estado"><EntryState active={entry.activo} />
               {'facultad_activa' in entry && !entry.facultad_activa && <small>Facultad inactiva</small>}
@@ -169,13 +157,7 @@ export default function AcademicCatalog() {
       </div>}
 
     {total !== undefined && !listing.isError && <div className="accounts-pagination">
-      <p role="status">{total} {total === 1 ? 'resultado' : 'resultados'} · Página {page} de {pages}</p>
-      <div>
-        <button type="button" className="shell-secondary" disabled={page <= 1 || listing.isFetching}
-          onClick={() => updateFilters({ page: String(page - 1) })}>Anterior</button>
-        <button type="button" className="shell-secondary" disabled={page >= pages || listing.isFetching}
-          onClick={() => updateFilters({ page: String(page + 1) })}>Siguiente</button>
-      </div>
+      <p role="status">{total} {total === 1 ? 'resultado' : 'resultados'}</p>
     </div>}
   </section>;
 }
