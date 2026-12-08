@@ -1,6 +1,6 @@
 # Changelog
 
-## Pendiente de integración
+## Cambios integrados después de la última etiqueta
 
 - feat(reportes): consultar y exportar actividad a Excel con los mismos filtros e indicadores (#74).
 

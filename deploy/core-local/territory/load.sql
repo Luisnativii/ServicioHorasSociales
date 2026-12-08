@@ -1,5 +1,5 @@
 -- Fuente: BCR/ONEC, Censo 2024, TAB_POB_AREA_1, columnas territoriales.
--- Procedimiento del operador: docs/CATALOGO_TERRITORIAL_CORE.md.
+-- Procedimiento del operador: docs/CORE-TAILSCALE.md.
 \set ON_ERROR_STOP on
 \encoding UTF8
 BEGIN;

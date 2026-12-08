@@ -135,7 +135,7 @@ GRANT USAGE ON SCHEMA public TO hs_app;
 GRANT SELECT ON public.faculties, public.careers,
     public.geo_departments, public.geo_municipalities, public.geo_districts TO hs_app;
 SQL
-for fixture in contacto-institucional estudiantes-vigencias proyectos-permisos participaciones-permisos cierres-permisos horas-permisos territory/load; do
+for fixture in contacto-institucional estudiantes-vigencias proyectos-permisos participaciones-permisos cierres-permisos categoria-horas horas-permisos territory/load; do
   db < "deploy/core-local/$fixture.sql"
 done
 db <<'SQL'
