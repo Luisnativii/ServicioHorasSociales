@@ -77,3 +77,9 @@ El arranque reutiliza `hs-core-local_pgdata`, la clave JWT del volumen `hs-core-
 5. Este entorno trae el catálogo oficial y arranca con las tablas de negocio vacías. El ETL histórico y la conexión al PostgreSQL de la laptop son tareas posteriores.
 
 Referencia de Compose: [reemplazo de volúmenes con `!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value).
+
+### Categoría de las horas acreditadas
+
+El arranque local aplica [la migración aditiva de categoría](../deploy/core-local/categoria-horas.sql). Los movimientos anteriores conservan `NULL` y el portal muestra «Sin clasificar». Las acreditaciones nuevas en el portal requieren Habilidades blandas, Territorio o Profesionalizantes. La categoría es independiente de la naturaleza interna o externa.
+
+Para actualizar una base compartida, el operador debe incorporar esa migración al core antes de desplegar esta versión del portal. Al rol del portal se le concede lectura de `public.hour_movements.categoria_horas` y `public.students.genero`. Si la acreditación se habilita después de coordinar el contrato de escritura del core, ese rol también requiere permiso de inserción en la nueva columna. El género se consulta como dato registrado del estudiante y nunca se deduce del nombre.

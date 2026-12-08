@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"horas-sociales/api/internal/modules/horas"
 	"horas-sociales/api/internal/platform/workbook"
 )
 
@@ -42,7 +43,7 @@ func WriteXLSX(out io.Writer, report Report, filter Filter) error {
 		careers[career] += int64(row.Hours)
 		details = append(details, []any{row.Carnet, row.Student, row.Project, workbook.Date(row.Date), int64(row.Hours),
 			workbook.Nature(row.Nature), history(row.Faculty), career, history(row.Type), history(row.Area),
-			optional(row.LegacyArea), optional(row.District), row.State})
+			optional(row.LegacyArea), optional(row.District), row.State, horas.DisplayCategory(row.Category)})
 	}
 	months := make([]workbook.Month, 0, len(monthly))
 	for _, key := range slices.Sorted(maps.Keys(monthly)) {
@@ -76,10 +77,10 @@ func WriteXLSX(out io.Writer, report Report, filter Filter) error {
 		b.Note(workbook.Summary, 11, 9, "No hay movimientos con los filtros aplicados.")
 	}
 
-	b.Widths(workbook.Movements, 15, 39, 52, 20, 10, 15, 43, 36, 28, 30, 30, 23, 19)
-	b.Title(workbook.Movements, "Movimientos de horas", "Detalle de la selección exportada · la fecha corresponde a la actividad", 13)
+	b.Widths(workbook.Movements, 15, 39, 52, 20, 10, 15, 43, 36, 28, 30, 30, 23, 19, 25)
+	b.Title(workbook.Movements, "Movimientos de horas", "Detalle de la selección exportada · la fecha corresponde a la actividad", 14)
 	b.Table(workbook.Movements, "MovimientosActividad", 1, 5, []any{"Carnet", "Estudiante", "Proyecto", "Fecha de actividad",
-		"Horas", "Naturaleza", "Facultad histórica", "Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Municipio de ejecución", "Estado vigente"}, details)
+		"Horas", "Naturaleza", "Facultad histórica", "Carrera histórica", "Tipo histórico", "Área histórica", "Área CSS original", "Municipio de ejecución", "Estado vigente", "Categoría de horas"}, details)
 	b.Freeze(workbook.Movements, 5)
 	return b.Write(out)
 }
@@ -89,6 +90,9 @@ func filterRows(filter Filter) [][]any {
 		{"Actividad desde", filter.From}, {"Actividad hasta", filter.To}, {"Estado vigente", filter.State},
 		{"Departamento vigente", filter.Department}, {"Agrupación territorial", filter.Municipality}, {"Municipio de ejecución", filter.District},
 		{"Carrera histórica", filter.Career}, {"Tipo histórico", filter.Type},
+	}
+	if filter.Category != "" {
+		fields = append(fields, [2]string{"Categoría de horas", horas.DisplayCategory(&filter.Category)})
 	}
 	for _, area := range filter.Areas {
 		fields = append(fields, [2]string{"Área histórica", area})

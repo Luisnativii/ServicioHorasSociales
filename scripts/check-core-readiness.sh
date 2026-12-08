@@ -219,6 +219,7 @@ SQL
   } | db_sql
 fi
 db_sql < deploy/core-local/cierres-permisos.sql
+db_sql < deploy/core-local/categoria-horas.sql
 db_sql < deploy/core-local/horas-permisos.sql
 if [ "$(db_sql <<'SQL'
 SELECT to_regclass('horas_sociales.autor_movimiento') IS NOT NULL;
@@ -291,6 +292,7 @@ BEGIN;
 INSERT INTO public.students(id,carnet,nombre_completo,correo_institucional,career_id)
 VALUES ('00000000-0000-4000-8000-000000074011','00007401','=No ejecutar','local74@uca.edu.sv','00000000-0000-4000-8000-000000035002')
 ON CONFLICT(id) DO NOTHING;
+UPDATE public.students SET genero='MUJER' WHERE id='00000000-0000-4000-8000-000000074011';
 DELETE FROM public.student_career_periods WHERE student_id='00000000-0000-4000-8000-000000074011';
 INSERT INTO public.student_career_periods(student_id,career_id,faculty_id,valid_from,valid_until)
 VALUES ('00000000-0000-4000-8000-000000074011','00000000-0000-4000-8000-000000035002','00000000-0000-4000-8000-000000035001',
@@ -318,6 +320,7 @@ VALUES ('00000000-0000-4000-8000-000000074031','00000000-0000-4000-8000-00000007
        ('00000000-0000-4000-8000-000000074032','00000000-0000-4000-8000-000000074021',250,'EXTERNA','2021-02-02','2026-11-01','IMPORTACION'),
        ('00000000-0000-4000-8000-000000074033','00000000-0000-4000-8000-000000074022',50,'EXTERNA','2021-02-03','2026-11-01','IMPORTACION')
 ON CONFLICT(id) DO NOTHING;
+UPDATE public.hour_movements SET categoria_horas='HABILIDADES_BLANDAS' WHERE id='00000000-0000-4000-8000-000000074031';
 INSERT INTO public.hour_movements(id,enrollment_id,horas,naturaleza,fecha_horas,origen)
 SELECT md5('hs-test-report-limit-'||n)::uuid,'00000000-0000-4000-8000-000000074022',1,'INTERNA','2022-02-01','IMPORTACION'
 FROM generate_series(1,5001) n ON CONFLICT(id) DO NOTHING;

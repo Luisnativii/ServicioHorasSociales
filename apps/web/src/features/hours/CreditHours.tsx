@@ -2,6 +2,8 @@ import { useId, useRef, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 
+import { hourCategories } from './categories';
+
 const calendar = new Intl.DateTimeFormat('en-CA', {
   dateStyle: 'short', timeZone: 'America/El_Salvador',
 });
@@ -11,6 +13,7 @@ function message(error: Error) {
     switch (error.field) {
       case 'fecha_horas': return 'Usa una fecha desde la asignación hasta hoy.';
       case 'estado_participacion': return 'La participación o el proyecto ya está cerrado.';
+      case 'categoria_horas': return 'Selecciona una categoría de horas.';
       case 'horas': return 'Ingresa una cantidad entera y positiva.';
       case 'concepto': return 'Escribe un concepto de hasta 500 caracteres.';
       case 'solicitud_id': return 'La solicitud ya existe con otros datos. Revisa el libro antes de iniciar un nuevo registro.';
@@ -20,7 +23,7 @@ function message(error: Error) {
   return 'No se pudo confirmar el registro. Usa Reintentar para enviar los mismos datos con la misma clave.';
 }
 
-type Input = { horas: number; fecha_horas: string; concepto: string; solicitud_id: string };
+type Input = { horas: number; fecha_horas: string; concepto: string; categoria_horas: string; solicitud_id: string };
 
 export default function CreditHours({ project, enrollment, student, assigned }: {
   project: string; enrollment: string; student: string; assigned: string;
@@ -39,7 +42,10 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
       form.current?.reset();
       last.current = undefined;
       dialog.current?.close();
-      await client.invalidateQueries({ queryKey: ['hours', student] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['hours', student] }),
+        client.invalidateQueries({ queryKey: ['activity-report'] }),
+      ]);
     },
   });
 
@@ -50,9 +56,10 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
     const input = {
       horas: Number(data.get('horas')), fecha_horas: String(data.get('fecha_horas')),
       concepto: String(data.get('concepto') ?? '').trim(),
+      categoria_horas: String(data.get('categoria_horas') ?? ''),
     };
     const old = last.current;
-    const same = old && old.horas === input.horas && old.fecha_horas === input.fecha_horas && old.concepto === input.concepto;
+    const same = old && old.horas === input.horas && old.fecha_horas === input.fecha_horas && old.concepto === input.concepto && old.categoria_horas === input.categoria_horas;
     const body = { ...input, solicitud_id: same ? old.solicitud_id : crypto.randomUUID() };
     last.current = body;
     save.mutate(body);
@@ -69,6 +76,12 @@ export default function CreditHours({ project, enrollment, student, assigned }: 
         <label>Horas <input name="horas" type="number" min={1} max={2147483647} step={1} required disabled={save.isPending} /></label>
         <label>Fecha de actividad <input name="fecha_horas" type="date" min={calendar.format(new Date(assigned))}
           max={calendar.format(new Date())} defaultValue={calendar.format(new Date())} required disabled={save.isPending} /></label>
+        <label>Categoría de horas
+          <select name="categoria_horas" defaultValue="" required disabled={save.isPending}>
+            <option value="" disabled>Selecciona una categoría</option>
+            {Object.entries(hourCategories).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          </select>
+        </label>
         <label>Concepto <textarea name="concepto" maxLength={500} required disabled={save.isPending} /></label>
         {save.error && <p role="alert" className="access-error">{message(save.error)}</p>}
         <div className="institution-actions">

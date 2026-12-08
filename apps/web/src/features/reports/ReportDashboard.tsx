@@ -1,3 +1,4 @@
+import { hourCategoryLabel } from '../hours/categories';
 import MonthlyChart, { type Month } from '../../components/MonthlyChart';
 import { useState, type ReactNode } from 'react';
 import { departmentPaths, departmentViewBox } from './departmentPaths';
@@ -14,6 +15,8 @@ export type Analytics = {
   meses: Month[];
   carreras: Breakdown[];
   estados: Breakdown[];
+  categorias_horas: Breakdown[];
+  generos: Breakdown[];
   departamentos: Department[];
 };
 
@@ -157,6 +160,12 @@ export default function ReportDashboard({ summary, analytics, selected, select, 
       </Panel>
       <Panel id="report-progress" title="Avance estudiantil" description="Horas acumuladas hasta la fecha final o hasta hoy. El padrón se filtra por carrera vigente.">
         <StudentProgress progress={analytics.avance} />
+      </Panel>
+      <Panel id="report-hour-categories" title="Horas por categoría" description="Total de horas acreditadas en los movimientos de la selección.">
+        <Ranking items={analytics.categorias_horas.map(item => ({ ...item, nombre: hourCategoryLabel(item.nombre) }))} />
+      </Panel>
+      <Panel id="report-gender" title="Estudiantes por género" description="Estudiantes únicos con actividad en la selección, según el género registrado en el core.">
+        <Ranking items={analytics.generos} />
       </Panel>
       <Panel id="report-map" title="Actividad en El Salvador" className="report-panel-wide"
         description="Departamento de ejecución vigente. Selecciona un departamento para filtrar el tablero.">

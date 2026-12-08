@@ -1,4 +1,4 @@
--- Reproduce únicamente las columnas de origen y concepto de la migración 005 del core.
+-- Reproduce las columnas de origen y concepto de la migración 005 del core y concede permisos locales.
 BEGIN;
 ALTER TABLE public.hour_movements
     ADD COLUMN IF NOT EXISTS origen text NOT NULL DEFAULT 'IMPORTACION',
@@ -14,7 +14,8 @@ BEGIN
     END IF;
 END
 $check$;
-GRANT SELECT (id,enrollment_id,horas,naturaleza,fecha_horas,registrado_en,solicitud_id,origen,concepto,descripcion,registrado_por),
-      INSERT (enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto)
+GRANT SELECT (id,enrollment_id,horas,naturaleza,fecha_horas,registrado_en,solicitud_id,origen,concepto,descripcion,registrado_por,categoria_horas),
+      INSERT (enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas)
   ON public.hour_movements TO :"app_role";
+GRANT SELECT (genero) ON public.students TO :"app_role";
 COMMIT;

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"horas-sociales/api/internal/modules/horas"
 	"horas-sociales/api/internal/modules/reportes"
 )
 
@@ -114,6 +115,11 @@ func parseActivityFilters(query url.Values, export bool) (reportes.Filter, strin
 			} else {
 				f.To = value
 			}
+		case "categoria_horas":
+			if value != "SIN_CLASIFICAR" && horas.CategoryLabel(value) == "" {
+				return f, name
+			}
+			f.Category = value
 		case "estado":
 			switch value {
 			case "BORRADOR", "ACTIVO", "PAUSADO", "ABANDONADO", "CANCELADO", "FINALIZADO":

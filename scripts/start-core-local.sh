@@ -61,6 +61,8 @@ dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v app_role=hs_app -U "$POS
 dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v app_role=hs_app -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < deploy/core-local/cierres-permisos.sql
 
+db_sql < deploy/core-local/categoria-horas.sql
+
 dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v app_role=hs_app -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < deploy/core-local/horas-permisos.sql
 

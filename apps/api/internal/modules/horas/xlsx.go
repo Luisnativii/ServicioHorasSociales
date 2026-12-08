@@ -33,7 +33,7 @@ func WriteXLSX(out io.Writer, ledger Ledger) error {
 			concept = *row.Concept
 		}
 		details = append(details, []any{row.Project, concept, workbook.Date(row.Date), int64(row.Hours), workbook.Nature(row.Nature),
-			originLabel(row.Origin), row.Recorded.UTC().Format(time.RFC3339)})
+			originLabel(row.Origin), row.Recorded.UTC().Format(time.RFC3339), DisplayCategory(row.Category)})
 	}
 	b.Cards(workbook.Summary, 5,
 		workbook.Metric{Label: "Horas internas", Value: p.Internal},
@@ -78,10 +78,10 @@ func WriteXLSX(out io.Writer, ledger Ledger) error {
 		b.Note(workbook.Summary, 23, 8, "Este estudiante todavía no tiene horas acreditadas.")
 	}
 
-	b.Widths(workbook.Movements, 49, 58, 20, 11, 15, 21, 29)
-	b.Title(workbook.Movements, "Movimientos del expediente", "Manual indica captura directa. Importación indica incorporación desde registros anteriores.", 7)
+	b.Widths(workbook.Movements, 49, 58, 20, 11, 15, 21, 29, 25)
+	b.Title(workbook.Movements, "Movimientos del expediente", "Manual indica captura directa. Importación indica incorporación desde registros anteriores.", 8)
 	b.Table(workbook.Movements, "MovimientosEstudiante", 1, 5, []any{
-		"Proyecto", "Concepto", "Fecha de actividad", "Horas", "Naturaleza", "Origen", "Registro (UTC)",
+		"Proyecto", "Concepto", "Fecha de actividad", "Horas", "Naturaleza", "Origen", "Registro (UTC)", "Categoría de horas",
 	}, details)
 	b.Freeze(workbook.Movements, 5)
 	return b.Write(out)
