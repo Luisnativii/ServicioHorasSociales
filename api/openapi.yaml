@@ -3,7 +3,7 @@ info:
   title: Portal de Horas Sociales
   version: 0.0.1
   description: |
-    Revisión inicial del contrato HTTP, independiente de la versión de la aplicación.
+    Contrato HTTP independiente de la versión de la aplicación.
     Las rutas de salud y preparación CSRF están implementadas y son públicas.
     Las demás rutas del grupo /api/v1 exigen una cookie JWT válida; sus mutaciones
     exigen Origin y prueba CSRF firmada ligada al JWT. Las rutas de inicio de sesión y cierre de sesión ya están implementadas.
@@ -102,7 +102,7 @@ paths:
         preparado CSRF con antelación. Borra hs_access y hs_csrf con los mismos
         atributos de emisión (HttpOnly, SameSite=Strict, Secure con HTTPS).
         No invalida el JWT en servidor: una copia previa conserva validez hasta
-        vencer. No hay cierre remoto, revocación ni tabla de sesiones.
+        vencer, salvo que la cuenta cambie de estado o se restablezca su contraseña.
       security: []
       responses:
         '204':
@@ -121,9 +121,8 @@ paths:
       operationId: getMe
       summary: Consultar la identidad de la sesión vigente
       description: |
-        Devuelve id y correo del actor autenticado por la cookie hs_access.
-        Consultar la identidad no extiende el vencimiento de dos horas y no
-        revoca nada.
+        Devuelve id, correo y rol de la cuenta activa vinculada a la cookie hs_access.
+        La consulta no extiende el vencimiento de la sesión.
       security:
         - AdminCookie: []
       responses:
@@ -143,9 +142,7 @@ paths:
       operationId: listarCuentas
       summary: Listar cuentas de administrador con paginación
       description: |
-        Devuelve las cuentas de administrador con su estado activo/inactivo.
-        No devuelve hashes de contraseña. Requiere JWT válido; no exige CSRF
-        porque es una consulta de solo lectura.
+        Devuelve el rol y estado de cada cuenta. Requiere una sesión de Soporte.
       security:
         - AdminCookie: []
       parameters:
@@ -165,14 +162,15 @@ paths:
                 $ref: '#/components/schemas/ListarCuentas'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/admin/cuentas/{id}/activar:
     post:
       operationId: activarCuenta
       summary: Activar una cuenta de administrador
       description: |
-        Activa una cuenta de administrador existente. Requiere JWT, Origin
-        exacto y prueba CSRF firmada. Desactivar la última cuenta activa o la
-        propia cuenta está permitido; no hay revocación de JWT emitidos.
+        Activa una cuenta ADMIN existente. Requiere una sesión de Soporte,
+        Origin exacto y prueba CSRF firmada.
       security:
         - AdminCookie: []
           CSRFHeader: []
@@ -205,9 +203,8 @@ paths:
       operationId: desactivarCuenta
       summary: Desactivar una cuenta de administrador
       description: |
-        Desactiva una cuenta de administrador existente. Una cuenta desactivada
-        no puede iniciar sesión, pero sus JWT emitidos conservan validez hasta
-        vencer. Requiere JWT, Origin exacto y prueba CSRF firmada.
+        Desactiva una cuenta ADMIN e invalida sus sesiones abiertas. Requiere
+        una sesión de Soporte, Origin exacto y prueba CSRF firmada.
       security:
         - AdminCookie: []
           CSRFHeader: []
@@ -235,6 +232,30 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/admin/cuentas/{id}/contrasena:
+    post:
+      operationId: restablecerContrasenaCuenta
+      summary: Cambiar la contraseña de una cuenta ADMIN e invalidar sus sesiones
+      description: Requiere una sesión de Soporte. La cuenta de Soporte está protegida.
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contrasena]
+              properties:
+                contrasena: {type: string, minLength: 6, pattern: '[0-9]', description: Máximo de 128 bytes.}
+      responses:
+        '204': {description: Contraseña actualizada.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/catalogos/facultades:
     get:
       operationId: listarFacultades
@@ -838,6 +859,7 @@ paths:
         - {name: institucion_id, in: query, schema: {type: string, format: uuid}}
         - {name: estado, in: query, schema: {type: string}}
         - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
       responses:
         '200': {description: Proyectos y paginación.}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -1359,6 +1381,22 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {description: Base de datos del core no disponible.}
+  /api/v1/estudiantes/{id}/horas.xlsx:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: exportarLibroHoras
+      summary: Descargar el expediente de horas en Excel
+      security: [{AdminCookie: []}]
+      responses:
+        '200':
+          description: Archivo XLSX con el resumen y los movimientos por categoría.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {description: El expediente supera los 5000 movimientos.}
   /api/v1/proyectos/{id}/participaciones/{participacion}/horas:
     parameters:
       - $ref: '#/components/parameters/UUIDCatalogo'
@@ -1374,9 +1412,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [horas, fecha_horas, concepto, solicitud_id]
+              required: [horas, fecha_horas, concepto, solicitud_id, categoria_horas]
               properties:
                 horas: {type: integer, minimum: 1, maximum: 2147483647}
+                categoria_horas: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES]}
                 fecha_horas: {type: string, format: date, description: Desde la asignación hasta hoy en El Salvador.}
                 concepto: {type: string, minLength: 1, maxLength: 500}
                 solicitud_id: {type: string, format: uuid, description: Reutilizar la misma clave al reintentar con los mismos datos.}
@@ -1418,6 +1457,7 @@ paths:
         - {name: carrera_id, in: query, schema: {type: string, format: uuid}}
         - {name: tipo_id, in: query, schema: {type: string, format: uuid}}
         - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
       responses:
         '200':
           description: Resumen y movimientos paginados. Las dimensiones sin evidencia histórica son nulas.
@@ -1442,6 +1482,7 @@ paths:
         - {name: carrera_id, in: query, schema: {type: string, format: uuid}}
         - {name: tipo_id, in: query, schema: {type: string, format: uuid}}
         - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
       responses:
         '200':
           description: Archivo XLSX con hojas Resumen y Movimientos.
@@ -1467,7 +1508,7 @@ components:
       type: apiKey
       in: cookie
       name: hs_access
-      description: JWT HS256 de dos horas, validado por el grupo privado /api/v1. Sin emisión web todavía.
+      description: JWT HS256 de dos horas, emitido por el login y validado contra la cuenta activa.
   headers:
     RequestID:
       description: Identificador de correlación de la petición
@@ -1556,9 +1597,19 @@ components:
                 minLength: 1
                 description: Nombre de hasta 200 caracteres después de recortar espacios exteriores.
   schemas:
+    TotalAnalitica:
+      type: object
+      required: [nombre, total]
+      properties:
+        nombre: {type: string}
+        total: {type: integer, minimum: 0}
+    CategoriaMovimiento:
+      type: [string, 'null']
+      enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, null]
+      description: Nula cuando no se registró una categoría.
     ReporteActividad:
       type: object
-      required: [resumen, movimientos, pagina]
+      required: [resumen, analitica, movimientos, pagina]
       properties:
         resumen:
           type: object
@@ -1570,11 +1621,23 @@ components:
             internas: {type: integer, minimum: 0}
             externas: {type: integer, minimum: 0}
             cumplimientos_conocidos: {type: integer, minimum: 0}
+        analitica:
+          type: object
+          required: [categorias_horas, generos]
+          properties:
+            categorias_horas:
+              type: array
+              description: Total de horas por categoría en la selección.
+              items: {$ref: '#/components/schemas/TotalAnalitica'}
+            generos:
+              type: array
+              description: Estudiantes únicos con actividad por género registrado.
+              items: {$ref: '#/components/schemas/TotalAnalitica'}
         movimientos:
           type: array
           items:
             type: object
-            required: [carnet, estudiante, proyecto, fecha_horas, horas, naturaleza, facultad, carrera, tipo, area, area_css, distrito, estado]
+            required: [carnet, estudiante, proyecto, fecha_horas, horas, naturaleza, categoria_horas, facultad, carrera, tipo, area, area_css, distrito, estado]
             properties:
               carnet: {type: string}
               estudiante: {type: string}
@@ -1582,6 +1645,7 @@ components:
               fecha_horas: {type: string, format: date}
               horas: {type: integer, minimum: 1}
               naturaleza: {type: string, enum: [INTERNA, EXTERNA]}
+              categoria_horas: {$ref: '#/components/schemas/CategoriaMovimiento'}
               facultad: {type: [string, 'null']}
               carrera: {type: [string, 'null']}
               tipo: {type: [string, 'null']}
@@ -1598,13 +1662,14 @@ components:
             total: {type: integer, minimum: 0}
     MovimientoHoras:
       type: object
-      required: [id, proyecto_id, proyecto, horas, naturaleza, fecha_horas, registrado_en, origen, concepto, administrador_id, usuario_core_id]
+      required: [id, proyecto_id, proyecto, horas, naturaleza, categoria_horas, fecha_horas, registrado_en, origen, concepto, administrador_id, usuario_core_id]
       properties:
         id: {type: string, format: uuid}
         proyecto_id: {type: string, format: uuid}
         proyecto: {type: string}
         horas: {type: integer, minimum: 1}
         naturaleza: {type: string, enum: [INTERNA, EXTERNA]}
+        categoria_horas: {$ref: '#/components/schemas/CategoriaMovimiento'}
         fecha_horas: {type: string, format: date}
         registrado_en: {type: string, format: date-time}
         origen: {type: string, enum: [IMPORTACION, MANUAL]}
@@ -1750,8 +1815,9 @@ components:
     Identidad:
       type: object
       additionalProperties: false
-      required: [id, correo]
+      required: [id, correo, rol]
       properties:
+        rol: {type: string, enum: [ADMIN, SOPORTE]}
         id:
           type: string
           format: uuid
@@ -1763,8 +1829,9 @@ components:
     Cuenta:
       type: object
       additionalProperties: false
-      required: [id, correo, activo]
+      required: [id, correo, activo, rol]
       properties:
+        rol: {type: string, enum: [ADMIN, SOPORTE]}
         id:
           type: string
           format: uuid

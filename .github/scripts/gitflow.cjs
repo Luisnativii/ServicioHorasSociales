@@ -95,7 +95,7 @@ function versionLevel(pr) {
   return versions[0].slice(8);
 }
 function validatePullRequest(pr, issue, merged = false) {
-  if (pr.base.ref !== 'develop') throw new Error('main está reservada; el destino del PR debe ser develop');
+  if (pr.base.ref !== 'develop') throw new Error('El destino del PR de un issue debe ser develop');
   const match = /^(feature|fix|chore|docs|refactor|test|ci)\/([1-9]\d*)-([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(pr.head.ref);
   if (!match || match[3].length > 60) throw new Error('Rama inválida; usa tipo/NUMERO-descripcion (máximo 60 caracteres de descripción)');
   const number = Number(match[2]);

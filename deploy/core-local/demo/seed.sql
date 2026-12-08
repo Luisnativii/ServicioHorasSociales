@@ -142,31 +142,31 @@ SELECT v.*, pg_temp.demo_id('student', n::text) AS id, k.id AS career_id,
        k.faculty_id, a.id AS previous_career_id, a.faculty_id AS previous_faculty_id,
        '9850' || lpad(n::text, 4, '0') AS carnet
 FROM (VALUES
-   (1, 'Valeria Isabel', 'Alvarado Rivas', 'Ingeniería Informática', NULL, NULL, true),
-   (2, 'Diego Alejandro', 'Mejía Escobar', 'Ingeniería Industrial', NULL, NULL, true),
-   (3, 'Lucía Fernanda', 'Santos Molina', 'Licenciatura en Psicología', NULL, NULL, true),
-   (4, 'Gabriel Ernesto', 'Flores Pineda', 'Licenciatura en Diseño', 'Licenciatura en Comunicación Social', 108, true),
-   (5, 'Camila Sofía', 'Ramos Vásquez', 'Licenciatura en Administración de Empresas', NULL, NULL, true),
-   (6, 'Mateo Andrés', 'Cruz Guardado', 'Ingeniería Civil', NULL, NULL, true),
-   (7, 'Natalia Beatriz', 'Gómez Murcia', 'Licenciatura en Comunicación Social', NULL, NULL, true),
-   (8, 'Daniel Esteban', 'Méndez Zepeda', 'Arquitectura', NULL, NULL, true),
-   (9, 'Mariana Elena', 'Portillo Lara', 'Licenciatura en Economía', NULL, NULL, true),
-   (10, 'Adrián Emilio', 'Bonilla Arévalo', 'Ingeniería Informática', NULL, NULL, true),
-   (11, 'Ximena Alejandra', 'Quintanilla Ayala', 'Licenciatura en Idioma Inglés', NULL, NULL, true),
-   (12, 'Fernando José', 'Aguilar Calderón', 'Licenciatura en Mercadeo', NULL, NULL, true),
-   (13, 'Paola Victoria', 'Alfaro Monge', 'Licenciatura en Ciencias Jurídicas', NULL, NULL, true),
-   (14, 'Sebastián Luis', 'Aparicio Menjívar', 'Ingeniería Energética', NULL, NULL, true),
-   (15, 'Renata Gabriela', 'Ventura Lemus', 'Licenciatura en Psicología', NULL, NULL, true),
-   (16, 'Nicolás Antonio', 'Carranza Trejo', 'Ingeniería Eléctrica', NULL, NULL, true),
-   (17, 'Isabel María', 'Díaz Alfaro', 'Licenciatura en Diseño', NULL, NULL, true),
-   (18, 'Tomás Javier', 'Rojas Blanco', 'Ingeniería Informática', 'Licenciatura en Administración de Empresas', 77, true),
-   (19, 'Andrea Daniela', 'Peña Marroquín', 'Licenciatura en Filosofía', NULL, NULL, true),
-   (20, 'José Manuel', 'Vega Abarca', 'Licenciatura en Contaduría Pública', NULL, NULL, false),
-   (21, 'Melissa Carolina', 'Campos Henríquez', 'Licenciatura en Comunicación Social', NULL, NULL, true),
-   (22, 'Samuel Mauricio', 'Orellana Solís', 'Ingeniería Mecánica', NULL, NULL, true),
-   (23, 'Elena Patricia', 'Castro Beltrán', 'Profesorado en Idioma Inglés', 'Licenciatura en Idioma Inglés', 45, true),
-   (24, 'Andrés Roberto', 'Monterrosa Vides', 'Ingeniería Química', NULL, NULL, true)
-) v(n, nombres, apellidos, carrera, anterior, cambio_dias, activo)
+   (1, 'Valeria Isabel', 'Alvarado Rivas', 'Ingeniería Informática', NULL, NULL, true, 'MUJER'),
+   (2, 'Diego Alejandro', 'Mejía Escobar', 'Ingeniería Industrial', NULL, NULL, true, 'HOMBRE'),
+   (3, 'Lucía Fernanda', 'Santos Molina', 'Licenciatura en Psicología', NULL, NULL, true, 'MUJER'),
+   (4, 'Gabriel Ernesto', 'Flores Pineda', 'Licenciatura en Diseño', 'Licenciatura en Comunicación Social', 108, true, 'HOMBRE'),
+   (5, 'Camila Sofía', 'Ramos Vásquez', 'Licenciatura en Administración de Empresas', NULL, NULL, true, 'MUJER'),
+   (6, 'Mateo Andrés', 'Cruz Guardado', 'Ingeniería Civil', NULL, NULL, true, 'HOMBRE'),
+   (7, 'Natalia Beatriz', 'Gómez Murcia', 'Licenciatura en Comunicación Social', NULL, NULL, true, 'MUJER'),
+   (8, 'Daniel Esteban', 'Méndez Zepeda', 'Arquitectura', NULL, NULL, true, 'HOMBRE'),
+   (9, 'Mariana Elena', 'Portillo Lara', 'Licenciatura en Economía', NULL, NULL, true, 'MUJER'),
+   (10, 'Adrián Emilio', 'Bonilla Arévalo', 'Ingeniería Informática', NULL, NULL, true, 'HOMBRE'),
+   (11, 'Ximena Alejandra', 'Quintanilla Ayala', 'Licenciatura en Idioma Inglés', NULL, NULL, true, NULL),
+   (12, 'Fernando José', 'Aguilar Calderón', 'Licenciatura en Mercadeo', NULL, NULL, true, 'HOMBRE'),
+   (13, 'Paola Victoria', 'Alfaro Monge', 'Licenciatura en Ciencias Jurídicas', NULL, NULL, true, 'MUJER'),
+   (14, 'Sebastián Luis', 'Aparicio Menjívar', 'Ingeniería Energética', NULL, NULL, true, 'HOMBRE'),
+   (15, 'Renata Gabriela', 'Ventura Lemus', 'Licenciatura en Psicología', NULL, NULL, true, 'MUJER'),
+   (16, 'Nicolás Antonio', 'Carranza Trejo', 'Ingeniería Eléctrica', NULL, NULL, true, 'HOMBRE'),
+   (17, 'Isabel María', 'Díaz Alfaro', 'Licenciatura en Diseño', NULL, NULL, true, 'MUJER'),
+   (18, 'Tomás Javier', 'Rojas Blanco', 'Ingeniería Informática', 'Licenciatura en Administración de Empresas', 77, true, 'HOMBRE'),
+   (19, 'Andrea Daniela', 'Peña Marroquín', 'Licenciatura en Filosofía', NULL, NULL, true, NULL),
+   (20, 'José Manuel', 'Vega Abarca', 'Licenciatura en Contaduría Pública', NULL, NULL, false, 'HOMBRE'),
+   (21, 'Melissa Carolina', 'Campos Henríquez', 'Licenciatura en Comunicación Social', NULL, NULL, true, 'MUJER'),
+   (22, 'Samuel Mauricio', 'Orellana Solís', 'Ingeniería Mecánica', NULL, NULL, true, 'HOMBRE'),
+   (23, 'Elena Patricia', 'Castro Beltrán', 'Profesorado en Idioma Inglés', 'Licenciatura en Idioma Inglés', 45, true, 'MUJER'),
+   (24, 'Andrés Roberto', 'Monterrosa Vides', 'Ingeniería Química', NULL, NULL, true, 'HOMBRE')
+) v(n, nombres, apellidos, carrera, anterior, cambio_dias, activo, genero)
 LEFT JOIN public.careers k ON k.nombre=v.carrera AND k.activo
 LEFT JOIN public.careers a ON a.nombre=v.anterior AND a.activo;
 
@@ -180,9 +180,9 @@ BEGIN
 END
 $academic$;
 
-INSERT INTO public.students(id, carnet, nombres, apellidos, correo_institucional, career_id, activo, created_at)
+INSERT INTO public.students(id, carnet, nombres, apellidos, correo_institucional, career_id, activo, created_at, genero)
 SELECT id, carnet, nombres, apellidos, 'demo.' || carnet || '@uca.edu.sv',
-       career_id, activo, (c.corte - 320 + n)::timestamp
+       career_id, activo, (c.corte - 320 + n)::timestamp, genero
 FROM demo_student CROSS JOIN demo_config c
 ON CONFLICT (id) DO NOTHING;
 
@@ -269,13 +269,19 @@ SELECT p.id AS enrollment_id, p.naturaleza, p.concepto,
        p.fecha_asignacion + 2 + (
            (COALESCE(p.fecha_cierre, c.corte) - p.fecha_asignacion - 4) * bloques.bloque / ((p.horas + 19)/20)
        ) AS fecha_horas,
-       CASE WHEN p.proyecto IN (1, 4) AND bloques.bloque <= 4 THEN 'IMPORTACION' ELSE 'MANUAL' END AS origen
+       CASE WHEN p.proyecto IN (1, 4) AND bloques.bloque <= 4 THEN 'IMPORTACION' ELSE 'MANUAL' END AS origen,
+       CASE
+           WHEN p.proyecto IN (1, 4) AND bloques.bloque <= 4 THEN NULL
+           WHEN p.proyecto IN (1, 4, 7, 10, 13) THEN 'TERRITORIO'
+           WHEN p.proyecto IN (3, 6, 9, 12) THEN 'HABILIDADES_BLANDAS'
+           ELSE 'PROFESIONALIZANTES'
+       END AS categoria_horas
 FROM demo_participation p CROSS JOIN demo_config c
 CROSS JOIN LATERAL generate_series(1, (p.horas+19)/20) bloques(bloque);
 
-INSERT INTO public.hour_movements(id, enrollment_id, horas, naturaleza, fecha_horas, concepto, origen, registrado_en, solicitud_id)
+INSERT INTO public.hour_movements(id, enrollment_id, horas, naturaleza, fecha_horas, concepto, origen, registrado_en, solicitud_id, categoria_horas)
 SELECT id, enrollment_id, horas, naturaleza, fecha_horas, concepto, origen,
-       fecha_horas + TIME '16:30', solicitud_id
+       fecha_horas + TIME '16:30', solicitud_id, categoria_horas
 FROM demo_movement
 ON CONFLICT (id) DO NOTHING;
 

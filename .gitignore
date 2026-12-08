@@ -11,3 +11,7 @@ upload/
 *.log
 playwright-report/
 test-results/
+
+/Entregas/
+/output/
+/tmp/

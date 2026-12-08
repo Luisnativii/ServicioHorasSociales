@@ -1,4 +1,4 @@
-# API de inicialización
+# API del Portal de Horas Sociales
 
 Las rutas conservan `/api` tanto en el proxy de Vite como en Nginx.
 
@@ -23,7 +23,7 @@ Readiness verifica la conexión y, con `CHECK_CORE_CATALOG=true`, el acceso a la
 
 `X-Request-ID` permite correlacionar la respuesta. Fuera de `/api/v1` se conservan las respuestas iniciales.
 
-Los handlers futuros reutilizan `ReadJSON`, `WriteJSON`, `WriteError`, `WriteInputError` y `ParsePagination`, en `internal/platform/http`. `ReadJSON` exige `application/json`, un único objeto y campos conocidos; rechaza cuerpos superiores a 1 MiB, incluidos espacios finales. La validación funcional de los campos pertenece al módulo aprobado, no al decodificador. Los errores públicos usan un vocabulario cerrado y nunca el texto de errores de SQL/decodificación.
+Los handlers reutilizan `ReadJSON`, `WriteJSON`, `WriteError`, `WriteInputError` y `ParsePagination`, en `internal/platform/http`. `ReadJSON` exige `application/json`, un único objeto y campos conocidos; rechaza cuerpos superiores a 1 MiB, incluidos espacios finales. La validación funcional de los campos pertenece al módulo aprobado, no al decodificador. Los errores públicos usan un vocabulario cerrado y nunca el texto de errores de SQL/decodificación.
 
 La paginación usa `page=1`, `page_size=25`, máximo 100; rechaza duplicados, vacíos, rangos inválidos y overflow del offset. Cada módulo proporciona su mapa de nombres públicos a columnas fijas y un orden por defecto estable (con desempate por identidad al construir su consulta). `order` admite únicamente `asc` o `desc`. El repositorio usa parámetros para valores, filtros, límite y offset: nunca concatena el nombre recibido del cliente en SQL. El helper no ejecuta consultas ni expone listados ficticios.
 
@@ -58,11 +58,11 @@ Las tres rutas de lectura bajo `/api/v1/catalogos` requieren la cookie JWT de ad
 
 Se aceptan `page` y `page_size` (25 por omisión, máximo 100). La respuesta contiene `lugares` y `pagina`. Cada lugar incluye `id`, `codigo` y `nombre`. Los municipios y distritos incluyen también `padre_id`. Los listados se ordenan por código y UUID. Un filtro ausente o con UUID inválido devuelve 400. Un UUID válido sin coincidencias devuelve 200 con un listado vacío.
 
-La API lee los UUID canónicos de las tres tablas `public.geo_*`. Los nombres libres heredados conservan su tratamiento de legado. El rol de la API necesita `SELECT` sobre esas tablas, como configura `scripts/start-core-local.sh` para el entorno local. La carga del catálogo se ejecuta de forma explícita con el [procedimiento de inventario y carga](../docs/CATALOGO_TERRITORIAL_CORE.md).
+La API lee los UUID canónicos de las tres tablas `public.geo_*`. Los nombres libres heredados conservan su tratamiento de legado. El rol de la API necesita `SELECT` sobre esas tablas, como configura `scripts/start-core-local.sh` para el entorno local. La carga del catálogo se ejecuta de forma explícita con el [procedimiento de inventario y carga](../docs/CORE-TAILSCALE.md#catálogo-territorial).
 
 ## Catálogos de clasificación
 
-Tipos de proyecto y áreas se administran por separado. Usa la base `/api/v1/catalogos/tipos-proyecto` o `/api/v1/catalogos/areas`.
+Las bases son `/api/v1/catalogos/tipos-proyecto`, `/api/v1/catalogos/areas` y `/api/v1/catalogos/modalidades`.
 
 | Método | Ruta relativa | Resultado |
 | --- | --- | --- |
@@ -98,4 +98,4 @@ GET acepta `q` como fragmento literal del nombre o código CSS sin distinguir ma
 
 POST y PUT aceptan `nombre` y el UUID opcional `distrito_id`. Omitir el distrito o enviar `null` deja la institución sin sede canónica. El código CSS y la ubicación heredada son de lectura. Un nombre duplicado devuelve 409 con `error.field=nombre`. Un distrito inválido o inexistente devuelve 400 con `error.field=distrito_id`.
 
-Las rutas requieren JWT. Las mutaciones exigen origen válido y CSRF. Las escrituras usan los permisos por columna del [contrato con el core](../docs/CONTRATO_POSTGRESQL_CORE.md#instituciones). Alta y edición aceptan un bloque opcional `contacto` con `nombre` obligatorio y `correo`, `telefono` y `extension` opcionales. La extensión requiere teléfono. Ambos valores se conservan como texto. En la edición, omitir el bloque o enviar `null` conserva el contacto existente. Las respuestas incluyen el bloque o `null`.
+Las rutas requieren JWT. Las mutaciones exigen origen válido y CSRF. Las escrituras usan los permisos por columna del [contrato con el core](../docs/CORE-TAILSCALE.md#cambios-del-core-que-debe-revisar-el-operador). Alta y edición aceptan un bloque opcional `contacto` con `nombre` obligatorio y `correo`, `telefono` y `extension` opcionales. La extensión requiere teléfono. Ambos valores se conservan como texto. En la edición, omitir el bloque o enviar `null` conserva el contacto existente. Las respuestas incluyen el bloque o `null`.

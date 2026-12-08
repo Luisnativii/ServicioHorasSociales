@@ -1,12 +1,14 @@
 # Contribuir al Portal de Horas Sociales
 
-El código y las contribuciones se trabajan en `develop`. `main` permanece reservada con un único README.
+`develop` integra el trabajo de los issues y `main` contiene las entregas aprobadas. El código vive en la raíz, principalmente en `apps/api` y `apps/web`.
 
-1. Crear un issue mediante las plantillas y definir sus criterios de aceptación.
-2. Seleccionar exactamente una etiqueta `type:` y agregar `status:ready` cuando se decida empezar.
-3. Usar la rama que crea la automatización: `tipo/NUMERO-descripcion`.
-4. Ejecutar las comprobaciones adecuadas dentro de Docker y subir los cambios a esa rama.
-5. Abrir PR hacia `develop`, con título convencional terminado en `(#NUMERO)`, línea `Closes #NUMERO` y una sola etiqueta `version:patch`, `version:minor` o `version:major`.
-6. Resolver comentarios y pasar `GitFlow` y `Docker` antes de usar squash merge.
+1. Abre un issue y define criterios de aceptación. Usa una etiqueta `type:` y registra su estado.
+2. Actualiza `develop` y crea manualmente su rama `tipo/NUMERO-descripcion`.
+3. Ejecuta y registra las comprobaciones pertinentes dentro de Docker. Para cambios amplios usa `bash scripts/ci.sh`.
+4. Abre un PR hacia `develop`. Usa un título convencional terminado en `(#NUMERO)`, agrega una línea `Closes #NUMERO` y selecciona una sola etiqueta `version:patch`, `version:minor` o `version:major`.
+5. Integra por squash cuando se apruebe. Cambia el estado del issue a `status:done`.
+6. Promueve el estado validado de `develop` a `main` mediante un PR de entrega autorizado.
 
-La [guía completa](docs/GITFLOW.md) explica ejemplos, etiquetas, protecciones y versionado. No se suben `.env`, secretos, compilados ni dependencias locales. No se reescriben tags ni se fuerza el historial de las ramas compartidas.
+GitHub Actions está desactivado. `scripts/check-gitflow.sh` comprueba las reglas de PR de issues y SemVer sin publicar cambios. Los tags existentes `VMAJOR.MINOR.PATCH` son la referencia para construir con `scripts/version.sh`. El merge por sí solo no publica imágenes, crea tags ni despliega servicios.
+
+Mantén fuera de Git los secretos, credenciales, datos personales, capturas y compilados. Conserva los volúmenes y los archivos de conexión. Revisa el diff antes de cada commit.
