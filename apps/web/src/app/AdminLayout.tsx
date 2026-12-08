@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from './session';
 import { navigation } from './navigation';
+import { ThemeToggle } from './theme';
 
 const navGroups = ['Gestión', 'Catálogos', 'Sistema'] as const;
 const quickPaths = ['/', '/estudiantes', '/proyectos', '/reportes'];
@@ -84,7 +85,10 @@ export default function AdminLayout() {
           onClick={() => menu.current?.showModal()}>Menú</button>
         <p className="shell-section-title">{current?.title ?? 'Página no disponible'}</p>
         <span className="shell-mobile-brand" aria-hidden="true">Horas Sociales</span>
-        <div className="shell-account"><span className="shell-account-dot" aria-hidden="true" /><span>{session.user?.correo}</span><small>{session.user?.rol === 'SOPORTE' ? 'Soporte' : 'Administración'}</small></div>
+        <div className="shell-header-actions">
+          <div className="shell-account"><span className="shell-account-dot" aria-hidden="true" /><span>{session.user?.correo}</span><small>{session.user?.rol === 'SOPORTE' ? 'Soporte' : 'Administración'}</small></div>
+          <ThemeToggle />
+        </div>
       </header>
       <nav className="shell-quick-nav" aria-label="Accesos frecuentes">
         {navigation.filter(item => quickPaths.includes(item.path)).map(item =>
