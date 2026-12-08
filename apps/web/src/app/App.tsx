@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import { useSession } from './session';
+import { ThemeToggle } from './theme';
 import Login from '../features/auth/Login';
 import ServiceStatus from './ServiceStatus';
 import Accounts from '../features/accounts/Accounts';
@@ -20,7 +21,7 @@ function SupportAccounts() {
 export default function App() {
   return <Routes>
     <Route path="/login" element={<Login />} />
-    <Route path="/estado" element={<main className="public-status"><ServiceStatus /></main>} />
+    <Route path="/estado" element={<main className="public-status"><div className="public-status-toolbar"><ThemeToggle /></div><ServiceStatus /></main>} />
     <Route element={<SessionGuard />}>
       <Route element={<AdminLayout />}>
         <Route index element={<Home />} />

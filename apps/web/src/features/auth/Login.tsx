@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useSession } from '../../app/session';
+import { ThemeToggle } from '../../app/theme';
 import { ApiError, NetworkError } from '../../lib/api';
 import { authorizedDestination } from '../../app/navigation';
 
@@ -46,10 +47,13 @@ export default function Login() {
   const checking = session.status === 'loading' && !submitting;
   return <main className="archivo-access">
     <section className="access-intro" aria-label="Portal de Horas Sociales">
-      <a className="access-brand" href="/login" aria-label="Horas Sociales, inicio">
-        <span className="brand-mark" aria-hidden="true">hs<span>.</span></span>
-        <span>Portal de<br />Horas Sociales</span>
-      </a>
+      <div className="access-header">
+        <a className="access-brand" href="/login" aria-label="Horas Sociales, inicio">
+          <span className="brand-mark" aria-hidden="true">hs<span>.</span></span>
+          <span>Portal de<br />Horas Sociales</span>
+        </a>
+        <ThemeToggle />
+      </div>
       <div className="access-statement">
         <p className="access-heading">Gestión del <em>servicio social</em></p>
         <p className="access-description">Consulta expedientes, proyectos y el avance de horas desde el portal.</p>
