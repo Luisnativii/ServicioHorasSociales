@@ -164,7 +164,7 @@ async function journey(browser, withReports) {
   let dialog = page.getByRole('dialog');
   if (mobile) assert.equal(await dialog.evaluate(element => getComputedStyle(element).animationName), 'none');
   await dialog.getByLabel('Horas', { exact: true }).fill('7');
-  await dialog.getByLabel('Categoría de horas', { exact: true }).selectOption('TERRITORIO');
+  await dialog.locator('select[name=categoria_horas]').selectOption('TERRITORIO');
   await dialog.getByLabel('Concepto', { exact: true }).fill('Movimiento E2E80 ' + run);
   await dialog.getByRole('button', { name: 'Acreditar', exact: true }).click();
   await page.getByText('Horas acreditadas.').waitFor();
