@@ -60,7 +60,7 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	}
 	today := time.Now().In(loc).Format(time.DateOnly)
 	input := func(n, date, k string) string {
-		return `{"horas":` + n + `,"fecha_horas":"` + date + `","concepto":"Acreditación sintética","solicitud_id":"` + k + `"}`
+		return `{"horas":` + n + `,"fecha_horas":"` + date + `","categoria_horas":"TERRITORIO","concepto":"Acreditación sintética","solicitud_id":"` + k + `"}`
 	}
 	check := func(w *httptest.ResponseRecorder, status int, field string) {
 		t.Helper()
@@ -70,6 +70,8 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	}
 	check(call("POST", endpoint1, input("350", today, key), false), 403, "")
 	check(call("POST", endpoint1, input("1.5", today, key), true), 400, "")
+	check(call("POST", endpoint1, strings.Replace(input("1", today, key), `"categoria_horas":"TERRITORIO",`, "", 1), true), 400, "categoria_horas")
+	check(call("POST", endpoint1, strings.Replace(input("1", today, key), "TERRITORIO", "OTRA", 1), true), 400, "categoria_horas")
 	check(call("POST", endpoint1, input("1", "2099-01-01", key), true), 400, "fecha_horas")
 	check(call("POST", endpoint1, input("1", "2000-01-01", key), true), 400, "fecha_horas")
 	outcomes := make(chan *httptest.ResponseRecorder, 2)
@@ -92,6 +94,7 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 		t.Fatalf("movimientos duplicados: %+v", ids)
 	}
 	check(call("POST", endpoint1, input("351", today, key), true), 409, "solicitud_id")
+	check(call("POST", endpoint1, strings.Replace(input("350", today, key), "TERRITORIO", "PROFESIONALIZANTES", 1), true), 409, "solicitud_id")
 	check(call("POST", endpoint2, input("350", today, key), true), 409, "solicitud_id")
 	var page struct {
 		Movimientos []horas.Movement
@@ -130,7 +133,7 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	check(export, 200, "")
 	book := readXLSX(t, export.Body.Bytes(), true)
 	assertCells(t, book, "Resumen", map[string]string{"A6": "350", "C6": "20", "E6": "370", "G6": "1", "D12": "280"})
-	assertCells(t, book, "Movimientos", map[string]string{"D6": "350", "F6": "Manual", "D7": "20", "F7": "Importación", "A8": ""})
+	assertCells(t, book, "Movimientos", map[string]string{"D6": "350", "F6": "Manual", "H5": "Categoría de horas", "H6": "Territorio", "H7": "Sin clasificar", "D7": "20", "F7": "Importación", "A8": ""})
 	check(call("GET", ledger+".xlsx?page=1", "", false), 400, "")
 	unauthenticated := httptest.NewRecorder()
 	router.ServeHTTP(unauthenticated, httptest.NewRequest("GET", origin+ledger+".xlsx", nil))

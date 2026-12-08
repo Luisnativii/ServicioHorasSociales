@@ -24,6 +24,7 @@ type Movement struct {
 	ProjectID   string    `json:"proyecto_id"`
 	Project     string    `json:"proyecto"`
 	Hours       int32     `json:"horas"`
+	Category    *string   `json:"categoria_horas"`
 	Nature      string    `json:"naturaleza"`
 	Date        string    `json:"fecha_horas"`
 	Recorded    time.Time `json:"registrado_en"`
@@ -42,10 +43,11 @@ type Progress struct {
 }
 
 type Credit struct {
-	Hours   int32
-	Date    string
-	Concept string
-	Request pgtype.UUID
+	Category string
+	Hours    int32
+	Date     string
+	Concept  string
+	Request  pgtype.UUID
 }
 
 type Receipt struct {
@@ -123,7 +125,7 @@ func (r *Repository) List(ctx context.Context, student pgtype.UUID, pageSize int
 	}
 
 	rows, err = tx.Query(ctx, `SELECT h.id::text,p.id::text,p.titulo,h.horas,h.naturaleza,h.fecha_horas::text,h.registrado_en,
-		h.origen,coalesce(h.concepto,h.descripcion),a.administrador_id::text,h.registrado_por::text
+		h.origen,coalesce(h.concepto,h.descripcion),a.administrador_id::text,h.registrado_por::text,h.categoria_horas
 		FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
 		JOIN public.projects p ON p.id=e.project_id
 		LEFT JOIN horas_sociales.autor_movimiento a ON a.movimiento_id=h.id
@@ -134,7 +136,7 @@ func (r *Repository) List(ctx context.Context, student pgtype.UUID, pageSize int
 	for rows.Next() {
 		var item Movement
 		err = rows.Scan(&item.ID, &item.ProjectID, &item.Project, &item.Hours, &item.Nature, &item.Date, &item.Recorded,
-			&item.Origin, &item.Concept, &item.PortalActor, &item.CoreActor)
+			&item.Origin, &item.Concept, &item.PortalActor, &item.CoreActor, &item.Category)
 		if err != nil {
 			rows.Close()
 			return Ledger{}, err
@@ -188,9 +190,9 @@ func (r *Repository) Register(ctx context.Context, project, enrollment, actor pg
 	}
 
 	var id pgtype.UUID
-	err = tx.QueryRow(ctx, `INSERT INTO public.hour_movements(enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto)
-		VALUES($1,$2,$3,$4::text::date,$5,'MANUAL',$6) ON CONFLICT ON CONSTRAINT uq_hour_movements_solicitud DO NOTHING
-		RETURNING id`, enrollment, credit.Hours, nature, credit.Date, credit.Request, credit.Concept).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO public.hour_movements(enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas)
+		VALUES($1,$2,$3,$4::text::date,$5,'MANUAL',$6,$7) ON CONFLICT ON CONSTRAINT uq_hour_movements_solicitud DO NOTHING
+		RETURNING id`, enrollment, credit.Hours, nature, credit.Date, credit.Request, credit.Concept, credit.Category).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Another project may have claimed the key while this request was waiting.
 		receipt, err = previous(ctx, tx, project, enrollment, actor, credit)
@@ -213,10 +215,10 @@ func previous(ctx context.Context, tx pgx.Tx, project, enrollment, actor pgtype.
 	var result Receipt
 	var same bool
 	err := tx.QueryRow(ctx, `SELECT h.id::text,coalesce(e.project_id=$2 AND h.enrollment_id=$3 AND a.administrador_id=$4
-		AND h.horas=$5 AND h.fecha_horas=$6::text::date AND h.concepto=$7,false)
+		AND h.horas=$5 AND h.fecha_horas=$6::text::date AND h.concepto=$7 AND h.categoria_horas=$8,false)
 		FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
 		LEFT JOIN horas_sociales.autor_movimiento a ON a.movimiento_id=h.id WHERE h.solicitud_id=$1`,
-		credit.Request, project, enrollment, actor, credit.Hours, credit.Date, credit.Concept).Scan(&result.ID, &same)
+		credit.Request, project, enrollment, actor, credit.Hours, credit.Date, credit.Concept, credit.Category).Scan(&result.ID, &same)
 	if err != nil {
 		return Receipt{}, err
 	}

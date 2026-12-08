@@ -1,3 +1,4 @@
+import { hourCategoryLabel } from './categories';
 import MonthlyChart, { type Month } from '../../components/MonthlyChart';
 import { saveFile } from '../../lib/download';
 import QueryNotice from '../../components/QueryNotice';
@@ -9,7 +10,7 @@ import { api, ApiError } from '../../lib/api';
 type Ledger = {
   movimientos: {
     id: string; proyecto_id: string; proyecto: string; horas: number; naturaleza: 'INTERNA' | 'EXTERNA';
-    fecha_horas: string; registrado_en: string; origen: 'IMPORTACION' | 'MANUAL'; concepto: string | null;
+    categoria_horas: string | null; fecha_horas: string; registrado_en: string; origen: 'IMPORTACION' | 'MANUAL'; concepto: string | null;
     administrador_id: string | null; usuario_core_id: string | null;
   }[];
   avance: { internas: number; externas: number; internas_pendientes: number; externas_pendientes: number; meta_por_categoria: number };
@@ -82,11 +83,12 @@ export default function Hours({ student, carnet }: { student: string; carnet: st
           Origen indica cómo ingresó el movimiento. <strong>Manual</strong> significa captura directa y <strong>Importación</strong> significa que proviene de registros anteriores.
         </p>}
         {data.movimientos.length ? <div className="accounts-table-wrap"><table className="accounts-table stacked-table" role="table" aria-label="Movimientos de horas">
-          <thead><tr><th scope="col">Proyecto y concepto</th><th scope="col">Horas</th><th scope="col">Actividad</th>
+          <thead><tr><th scope="col">Proyecto y concepto</th><th scope="col">Horas</th><th scope="col">Categoría</th><th scope="col">Actividad</th>
             <th scope="col">Registro</th><th scope="col">Origen</th></tr></thead>
           <tbody>{data.movimientos.map(row => <tr key={row.id}>
             <th scope="row"><Link to={`/proyectos?proyecto=${row.proyecto_id}`}>{row.proyecto}</Link>{row.concepto && <p>{row.concepto}</p>}</th>
             <td data-label="Horas">{row.horas} {row.naturaleza === 'INTERNA' ? 'internas' : 'externas'}</td>
+            <td data-label="Categoría">{hourCategoryLabel(row.categoria_horas)}</td>
             <td data-label="Actividad">{row.fecha_horas}</td><td data-label="Registro">{registrationDate.format(new Date(row.registrado_en))}</td>
             <td data-label="Origen">{row.origen === 'IMPORTACION' ? 'Importación' : 'Manual'}
               {(row.administrador_id || row.usuario_core_id) && <details className="movement-audit">

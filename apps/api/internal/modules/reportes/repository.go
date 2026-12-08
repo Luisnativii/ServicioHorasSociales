@@ -12,6 +12,7 @@ const ExportLimit = 5000
 type Filter struct {
 	From, To, State, Department, Municipality, District, Career, Type string
 	Areas                                                             []string
+	Category                                                          string
 }
 
 type Summary struct {
@@ -28,6 +29,7 @@ type Row struct {
 	Student    string  `json:"estudiante"`
 	Project    string  `json:"proyecto"`
 	Date       string  `json:"fecha_horas"`
+	Category   *string `json:"categoria_horas"`
 	Hours      int32   `json:"horas"`
 	Nature     string  `json:"naturaleza"`
 	Faculty    *string `json:"facultad"`
@@ -40,11 +42,13 @@ type Row struct {
 }
 
 type Analytics struct {
-	Progress Progress     `json:"avance"`
-	Monthly  []Month      `json:"meses"`
-	Careers  []Breakdown  `json:"carreras"`
-	States   []Breakdown  `json:"estados"`
-	Map      []Department `json:"departamentos"`
+	Categories []Breakdown  `json:"categorias_horas"`
+	Genders    []Breakdown  `json:"generos"`
+	Progress   Progress     `json:"avance"`
+	Monthly    []Month      `json:"meses"`
+	Careers    []Breakdown  `json:"carreras"`
+	States     []Breakdown  `json:"estados"`
+	Map        []Department `json:"departamentos"`
 }
 
 type Progress struct {
@@ -92,16 +96,17 @@ const population = `
 WITH filters AS (
 	SELECT nullif($1,'')::date date_from,nullif($2,'')::date date_to,$3::text state,
 		nullif($4,'')::uuid department_id,nullif($5,'')::uuid municipality_id,nullif($6,'')::uuid district_id,
-		nullif($7,'')::uuid career_id,nullif($8,'')::uuid type_id,$9::text[] areas
+		nullif($7,'')::uuid career_id,nullif($8,'')::uuid type_id,$9::text[] areas,$10::text category
 ), movement AS (
-	SELECT h.id,h.enrollment_id,e.student_id,e.project_id,h.horas,h.naturaleza,h.fecha_horas,
+	SELECT h.id,h.enrollment_id,e.student_id,e.project_id,h.horas,h.naturaleza,h.fecha_horas,h.categoria_horas,
 		h.fecha_horas::timestamp AT TIME ZONE 'America/El_Salvador' day_start,
 		(h.fecha_horas+1)::timestamp AT TIME ZONE 'America/El_Salvador' day_end
 	FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
 	CROSS JOIN filters f
 	WHERE (f.date_from IS NULL OR h.fecha_horas>=f.date_from) AND (f.date_to IS NULL OR h.fecha_horas<=f.date_to)
+      AND (f.category='' OR h.categoria_horas=f.category OR (f.category='SIN_CLASIFICAR' AND h.categoria_horas IS NULL))
 ), filtered AS (
-	SELECT m.*,s.carnet,s.nombre_completo,p.titulo,p.estado,p.atributos->>'area_css' legacy_area,
+	SELECT m.*,s.carnet,s.genero,s.nombre_completo,p.titulo,p.estado,p.atributos->>'area_css' legacy_area,
 		ca.nombre career,fa.nombre faculty,t.nombre project_type,a.nombre area,d.nombre district,mu.department_id
 	FROM movement m JOIN public.students s ON s.id=m.student_id
 	JOIN public.projects p ON p.id=m.project_id
@@ -187,9 +192,9 @@ const analyticsCTEs = `
 	WHERE (f.career_id IS NULL OR s.career_id=f.career_id)
 	  AND (
 	    (f.state='' AND f.department_id IS NULL AND f.municipality_id IS NULL
-	      AND f.district_id IS NULL AND f.type_id IS NULL AND cardinality(f.areas)=0)
+	      AND f.district_id IS NULL AND f.type_id IS NULL AND cardinality(f.areas)=0 AND f.category='')
 	    OR EXISTS (SELECT FROM activity WHERE student_id=s.id)
-	    OR EXISTS (
+	    OR (f.category='' AND EXISTS (
 	      SELECT FROM public.project_enrollments e JOIN public.projects p ON p.id=e.project_id
 	      LEFT JOIN public.geo_districts d ON d.id=p.district_id
 	      LEFT JOIN public.geo_municipalities mu ON mu.id=d.municipality_id
@@ -212,7 +217,7 @@ const analyticsCTEs = `
 	        AND (f.district_id IS NULL OR d.id=f.district_id)
 	        AND (f.type_id IS NULL OR cls.tipo_id=f.type_id)
 	        AND (cardinality(f.areas)=0 OR cls.area_id::text=ANY(f.areas))
-	    )
+	    ))
 	  )
 ), balances AS (
 	SELECT s.id, count(h.id) AS movements,
@@ -235,6 +240,11 @@ const analyticsCTEs = `
 	FROM filtered GROUP BY 1
 ), careers AS (
 	SELECT coalesce(career,'Sin dato histórico') nombre, sum(horas) total FROM filtered GROUP BY 1
+), categories AS (
+ SELECT coalesce(categoria_horas,'SIN_CLASIFICAR') nombre,sum(horas) total FROM filtered GROUP BY 1
+), genders AS (
+ SELECT CASE genero WHEN 'HOMBRE' THEN 'Masculino' WHEN 'MUJER' THEN 'Femenino' ELSE 'Sin registrar' END nombre,
+  count(DISTINCT student_id) total FROM filtered GROUP BY 1
 ), states AS (
 	SELECT estado nombre,count(DISTINCT project_id) total FROM filtered GROUP BY 1
 ), geography AS (
@@ -246,7 +256,9 @@ SELECT jsonb_build_object(
 	'avance',(SELECT to_jsonb(p) FROM progress p),
 	'meses',coalesce((SELECT jsonb_agg(m ORDER BY periodo) FROM monthly m),'[]'::jsonb),
 	'carreras',coalesce((SELECT jsonb_agg(c ORDER BY total DESC,nombre) FROM careers c),'[]'::jsonb),
-	'estados',coalesce((SELECT jsonb_agg(s ORDER BY total DESC,nombre) FROM states s),'[]'::jsonb),
+	'categorias_horas',coalesce((SELECT jsonb_agg(c ORDER BY total DESC,nombre) FROM categories c),'[]'::jsonb),
+ 'generos',coalesce((SELECT jsonb_agg(g ORDER BY total DESC,nombre) FROM genders g),'[]'::jsonb),
+ 'estados',coalesce((SELECT jsonb_agg(s ORDER BY total DESC,nombre) FROM states s),'[]'::jsonb),
 	'departamentos',coalesce((SELECT jsonb_agg(g ORDER BY proyectos DESC,nombre) FROM geography g),'[]'::jsonb)
 ) payload
 )`
@@ -262,7 +274,7 @@ func (r *Repository) Query(ctx context.Context, f Filter, limit int, offset int6
 	if f.Areas == nil {
 		f.Areas = []string{}
 	}
-	args := []any{f.From, f.To, f.State, f.Department, f.Municipality, f.District, f.Career, f.Type, f.Areas}
+	args := []any{f.From, f.To, f.State, f.Department, f.Municipality, f.District, f.Career, f.Type, f.Areas, f.Category}
 	report := Report{Rows: make([]Row, 0)}
 	fields := []any{&report.Total, &report.Summary.Students, &report.Summary.Participations,
 		&report.Summary.Projects, &report.Summary.Internal, &report.Summary.External, &report.Summary.Completed}
@@ -279,15 +291,15 @@ func (r *Repository) Query(ctx context.Context, f Filter, limit int, offset int6
 	}
 	rows, err := tx.Query(ctx, population+`
 	SELECT carnet,nombre_completo,titulo,fecha_horas::text,horas,naturaleza,faculty,career,
-		project_type,area,legacy_area,district,estado FROM filtered
-	ORDER BY fecha_horas DESC,id LIMIT $10 OFFSET $11`, append(args, limit, offset)...)
+		project_type,area,legacy_area,district,estado,categoria_horas FROM filtered
+	ORDER BY fecha_horas DESC,id LIMIT $11 OFFSET $12`, append(args, limit, offset)...)
 	if err != nil {
 		return Report{}, err
 	}
 	for rows.Next() {
 		var row Row
 		err = rows.Scan(&row.Carnet, &row.Student, &row.Project, &row.Date, &row.Hours, &row.Nature, &row.Faculty,
-			&row.Career, &row.Type, &row.Area, &row.LegacyArea, &row.District, &row.State)
+			&row.Career, &row.Type, &row.Area, &row.LegacyArea, &row.District, &row.State, &row.Category)
 		if err != nil {
 			rows.Close()
 			return Report{}, err

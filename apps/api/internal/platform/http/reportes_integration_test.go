@@ -79,6 +79,18 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 		narrow.Page.Total != 1 || len(narrow.Rows) != 1 || narrow.Analytics.Progress.Finished != 1 {
 		t.Fatalf("filtro produjo duplicados: %+v", narrow)
 	}
+	categorized := read(filter + "&categoria_horas=HABILIDADES_BLANDAS")
+	if categorized.Page.Total != 1 || len(categorized.Rows) != 1 ||
+		categorized.Rows[0].Category == nil || *categorized.Rows[0].Category != "HABILIDADES_BLANDAS" ||
+		len(categorized.Analytics.Categories) != 1 || categorized.Analytics.Categories[0].Total != 300 {
+		t.Fatalf("categoría inesperada: %+v", categorized)
+	}
+	if len(result.Analytics.Genders) != 1 || result.Analytics.Genders[0].Label != "Femenino" || result.Analytics.Genders[0].Total != 1 {
+		t.Fatalf("género debe contar estudiantes únicos: %+v", result.Analytics.Genders)
+	}
+	if historic := read(filter + "&categoria_horas=SIN_CLASIFICAR"); historic.Page.Total != 2 {
+		t.Fatalf("deben conservarse las horas históricas sin categoría: %+v", historic)
+	}
 	outside := read("?desde=2021-02-02&hasta=2021-02-02")
 	if outside.Summary.Completed != 0 || outside.Summary.External != 250 {
 		t.Fatalf("cumplimiento adelantado: %+v", outside)
@@ -107,7 +119,7 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 		"A6": "600", "C6": "1", "E6": "2", "G6": "1", "B31": "300", "B32": "300", "B34": "3",
 	})
 	assertCells(t, book, "Movimientos", map[string]string{
-		"A6": "00007401", "B6": "=No ejecutar", "E6": "50", "C8": "=Proyecto sintético #74", "G7": "Sin dato histórico",
+		"A6": "00007401", "B6": "=No ejecutar", "E6": "50", "C8": "=Proyecto sintético #74", "G7": "Sin dato histórico", "N5": "Categoría de horas", "N6": "Sin clasificar", "N8": "Habilidades blandas",
 	})
 	for _, cell := range []string{"A6", "B6", "C8"} {
 		if formula, err := book.GetCellFormula("Movimientos", cell); err != nil || formula != "" {
@@ -122,6 +134,13 @@ func TestReportesAPIPostgreSQL(t *testing.T) {
 	filtered := readXLSX(t, w.Body.Bytes(), true)
 	assertCells(t, filtered, "Resumen", map[string]string{"A6": "300", "B40": "Área sintética A #50"})
 	assertCells(t, filtered, "Movimientos", map[string]string{"A6": "00007401", "E6": "300", "A7": ""})
+
+	w = request(path+".xlsx"+filter+"&categoria_horas=HABILIDADES_BLANDAS", true)
+	if w.Code != 200 {
+		t.Fatalf("exportación por categoría: %d", w.Code)
+	}
+	byCategory := readXLSX(t, w.Body.Bytes(), true)
+	assertCells(t, byCategory, "Movimientos", map[string]string{"N6": "Habilidades blandas", "A7": ""})
 
 	w = request(path+".xlsx?desde=2020-01-01&hasta=2020-01-01", true)
 	if w.Code != 200 {

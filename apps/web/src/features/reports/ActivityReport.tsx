@@ -1,3 +1,4 @@
+import { hourCategories, hourCategoryLabel } from '../hours/categories';
 import { saveFile } from '../../lib/download';
 import Pagination from '../../components/Pagination';
 import QueryNotice from '../../components/QueryNotice';
@@ -13,7 +14,7 @@ import ReportDashboard, { projectStates, type Analytics, type Summary } from './
 
 type Row = {
   carnet: string; estudiante: string; proyecto: string; fecha_horas: string; horas: number;
-  naturaleza: string; facultad: string | null; carrera: string | null; tipo: string | null;
+  naturaleza: string; categoria_horas: string | null; facultad: string | null; carrera: string | null; tipo: string | null;
   area: string | null; area_css: string | null; distrito: string | null; estado: string;
 };
 type Report = {
@@ -26,7 +27,7 @@ type Option = { id: string; nombre: string };
 const size = 25;
 const reportDay = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'America/El_Salvador' });
 const displayDate = new Intl.DateTimeFormat('es-SV', { dateStyle: 'medium', timeZone: 'UTC' });
-const filterNames = ['desde', 'hasta', 'estado', 'departamento_id', 'municipio_id', 'distrito_id', 'municipio_historico_id', 'carrera_id', 'tipo_id', 'area_id'];
+const filterNames = ['desde', 'hasta', 'estado', 'departamento_id', 'municipio_id', 'distrito_id', 'municipio_historico_id', 'carrera_id', 'tipo_id', 'area_id', 'categoria_horas'];
 
 async function options(kind: 'carreras' | 'tipos-proyecto' | 'areas', signal: AbortSignal) {
   const found: Option[] = [];
@@ -98,7 +99,14 @@ function Filters({ current, apply, clear }: {
         <option value="">Todos los estados</option>{Object.entries(projectStates).map(([state, label]) => <option key={state} value={state}>{label}</option>)}
       </select>
     </label>
-    <details className="disclosure report-advanced" open={filterNames.some(key => !['desde', 'hasta', 'carrera_id', 'estado'].includes(key) && current.has(key))}>
+    <label>Categoría de horas
+      <select name="categoria_horas" defaultValue={current.get('categoria_horas') ?? ''}>
+        <option value="">Todas las categorías</option>
+        {Object.entries(hourCategories).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        <option value="SIN_CLASIFICAR">Sin clasificar</option>
+      </select>
+    </label>
+    <details className="disclosure report-advanced" open={filterNames.some(key => !['desde', 'hasta', 'carrera_id', 'estado', 'categoria_horas'].includes(key) && current.has(key))}>
       <summary>Más filtros <span>Geografía, tipo y área</span></summary>
       <div className="report-advanced-fields">
         <fieldset><legend>Geografía vigente del proyecto</legend>
@@ -214,13 +222,14 @@ export default function ActivityReport() {
         <p>Consulta las horas acreditadas por estudiante, proyecto y fecha.</p>
       </div>
       {data.movimientos.length ? <div className="accounts-table-wrap"><table className="accounts-table stacked-table" role="table" aria-label="Movimientos del informe">
-        <thead><tr><th scope="col">Estudiante</th><th scope="col">Proyecto</th><th scope="col">Actividad</th><th scope="col">Horas</th>
+        <thead><tr><th scope="col">Estudiante</th><th scope="col">Proyecto</th><th scope="col">Actividad</th><th scope="col">Horas</th><th scope="col">Categoría</th>
           <th scope="col">Academia histórica</th><th scope="col">Clasificación histórica</th><th scope="col">Referencias vigentes</th>
         </tr></thead>
         <tbody>{data.movimientos.map((row, idx) => <tr key={idx}>
           <th scope="row"><Link to={{ pathname: '/estudiantes', search: new URLSearchParams({ q: row.carnet }).toString() }}>{row.estudiante}</Link><small>{row.carnet}</small></th>
           <td data-label="Proyecto"><Link to={{ pathname: '/proyectos', search: new URLSearchParams({ q: row.proyecto.slice(0, 200) }).toString() }}>{row.proyecto}</Link></td><td data-label="Actividad">{row.fecha_horas}</td>
           <td data-label="Horas">{row.horas} · {row.naturaleza}</td>
+          <td data-label="Categoría">{hourCategoryLabel(row.categoria_horas)}</td>
           <td data-label="Academia histórica">{row.carrera ?? 'Sin dato histórico'}{row.facultad && <small>{row.facultad}</small>}</td>
           <td data-label="Clasificación histórica">{row.tipo ?? 'Sin dato histórico'} · {row.area ?? 'Sin dato histórico'}{row.area_css && <small>Área CSS original: {row.area_css}</small>}</td>
           <td data-label="Referencias vigentes">{row.distrito ?? 'Sin municipio'} · {projectStates[row.estado] ?? row.estado}</td>

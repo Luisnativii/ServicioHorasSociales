@@ -118,13 +118,18 @@ func registerHours(repo *horas.Repository, enabled bool) http.HandlerFunc {
 			return
 		}
 		var body struct {
-			Hours   int32  `json:"horas"`
-			Date    string `json:"fecha_horas"`
-			Concept string `json:"concepto"`
-			Request string `json:"solicitud_id"`
+			Hours    int32  `json:"horas"`
+			Category string `json:"categoria_horas"`
+			Date     string `json:"fecha_horas"`
+			Concept  string `json:"concepto"`
+			Request  string `json:"solicitud_id"`
 		}
 		if err := ReadJSON(w, r, &body); err != nil {
 			WriteInputError(w, r, err)
+			return
+		}
+		if horas.CategoryLabel(body.Category) == "" {
+			writeFieldError(w, r, "bad_request", "categoria_horas")
 			return
 		}
 		if body.Hours <= 0 {
@@ -147,7 +152,7 @@ func registerHours(repo *horas.Repository, enabled bool) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		item, err := repo.Register(ctx, project, enrollment, actor, horas.Credit{Hours: body.Hours, Date: body.Date, Concept: body.Concept, Request: key})
+		item, err := repo.Register(ctx, project, enrollment, actor, horas.Credit{Hours: body.Hours, Category: body.Category, Date: body.Date, Concept: body.Concept, Request: key})
 		status := http.StatusCreated
 		if item.Replayed {
 			status = http.StatusOK
