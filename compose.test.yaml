@@ -1,0 +1,46 @@
+# Herramientas de desarrollo reutilizadas sin publicar el portal de pruebas.
+services:
+  api:
+    image: hs-api:${APP_VERSION:-0.0.1}-test
+    build: {target: dev}
+    init: true
+    user: "${LOCAL_UID:?}:${LOCAL_GID:?}"
+    environment:
+      HOME: /tmp
+      GOCACHE: /tmp/go-cache
+      GOPATH: /tmp/go
+      GOMODCACHE: /go/pkg/mod
+      APP_ORIGIN: http://localhost:8080
+    volumes:
+      - ./apps/api:/workspace/apps/api:ro
+      - ./scripts:/workspace/scripts:ro
+    healthcheck:
+      test: [CMD, /tmp/hs-api, healthcheck]
+  web:
+    image: hs-web:${APP_VERSION:-0.0.1}-test
+    build: {target: dev}
+    init: true
+    environment:
+      VITE_APP_VERSION: ${APP_VERSION:-0.0.1}
+    volumes:
+      - ./apps/web/src:/workspace/apps/web/src:ro
+      - ./apps/web/index.html:/workspace/apps/web/index.html:ro
+      - ./apps/web/vite.config.ts:/workspace/apps/web/vite.config.ts:ro
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  migrator:
+    image: hs-migrator:${APP_VERSION:-0.0.1}-test
+  admin:
+    image: hs-admin:${APP_VERSION:-0.0.1}-test
+  db-role-probe:
+    image: hs-migrator:${APP_VERSION:-0.0.1}-test
+    profiles: [tools]
+    command: [-table, horas_sociales.hs_role_probe, up]
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://${HS_MIGRATOR_DB_USER:-${POSTGRES_USER}}:${HS_MIGRATOR_DB_PASSWORD:-${POSTGRES_PASSWORD}}@db:5432/${POSTGRES_DB}?sslmode=disable&connect_timeout=3
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [data]
+    volumes:
+      - ./tests/db-roles/migrations:/migrations:ro

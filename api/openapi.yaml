@@ -1,0 +1,2202 @@
+openapi: 3.1.0
+info:
+  title: Portal de Horas Sociales
+  version: 0.0.1
+  description: |
+    Contrato HTTP independiente de la versión de la aplicación.
+    Las rutas de salud y preparación CSRF están implementadas y son públicas.
+    Las demás rutas del grupo /api/v1 exigen una cookie JWT válida; sus mutaciones
+    exigen Origin y prueba CSRF firmada ligada al JWT. Las rutas de inicio de sesión y cierre de sesión ya están implementadas.
+    Todas las respuestas JSON usan Cache-Control no-store y X-Request-ID.
+paths:
+  /api/v1/auth/csrf:
+    get:
+      operationId: prepareCSRF
+      summary: Preparar cookie CSRF antes del login o para el JWT vigente
+      description: |
+        Devuelve solo la cookie legible hs_csrf, nunca el JWT en JSON.
+        Copiar su valor a X-CSRF-Token en mutaciones, junto con Origin exacto.
+        Sin JWT válido prepara una prueba de prelogin; con JWT válido la liga
+        a ese token. No renueva el acceso. Tras expirar, volver a preparar la
+        prueba antes del futuro logout. No habilita CORS con credenciales.
+      security: []
+      responses:
+        '204':
+          description: Cookie preparada; cuerpo vacío y Cache-Control no-store.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: hs_csrf; Path=/; SameSite=Strict; Max-Age=7200; Secure con HTTPS; sin Domain ni HttpOnly.
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+        '403':
+          description: Origen/Host no permitido o cookies ambiguas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Clave u origen no configurados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/login:
+    post:
+      operationId: postLogin
+      summary: Iniciar sesión de administrador con cookie de acceso
+      description: |
+        Valida correo y contraseña con Argon2id sin revelar si la cuenta existe.
+        Al autenticar emite hs_access (JWT de dos horas, HttpOnly) y rota hs_csrf.
+        Ningún token viaja en el cuerpo. Requiere Origin exacto y prueba CSRF
+        firmada; exceder el límite de intentos devuelve 429 con Retry-After.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [correo, contrasena]
+              properties:
+                correo:
+                  type: string
+                  format: email
+                  description: Correo canónico de la cuenta de administrador.
+                contrasena:
+                  type: string
+                  minLength: 6
+                  maxLength: 128
+                  description: Contraseña sin verificar; nunca se devuelve.
+      responses:
+        '200':
+          description: Sesión iniciada; cookies hs_access y hs_csrf emitidas.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: hs_access (Path=/api, HttpOnly, Secure con HTTPS) y hs_csrf (Path=/).
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identidad'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/logout:
+    post:
+      operationId: postLogout
+      summary: Cerrar sesión eliminando cookies del navegador
+      description: |
+        Exige Origin exacto y prueba CSRF firmada, pero no un JWT vigente:
+        permite cerrar incluso cuando el token ya venció, siempre que se haya
+        preparado CSRF con antelación. Borra hs_access y hs_csrf con los mismos
+        atributos de emisión (HttpOnly, SameSite=Strict, Secure con HTTPS).
+        No invalida el JWT en servidor: una copia previa conserva validez hasta
+        vencer, salvo que la cuenta cambie de estado o se restablezca su contraseña.
+      security: []
+      responses:
+        '204':
+          description: Cookies eliminadas; cuerpo vacío y Cache-Control no-store.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: hs_access y hs_csrf borradas con Max-Age=0 y Expires en el pasado; Path=/api y Path=/ respectivamente; SameSite=Strict.
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/me:
+    get:
+      operationId: getMe
+      summary: Consultar la identidad de la sesión vigente
+      description: |
+        Devuelve id, correo y rol de la cuenta activa vinculada a la cookie hs_access.
+        La consulta no extiende el vencimiento de la sesión.
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          description: Identidad del actor de la sesión.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identidad'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/admin/cuentas:
+    get:
+      operationId: listarCuentas
+      summary: Listar cuentas de administrador con paginación
+      description: |
+        Devuelve el rol y estado de cada cuenta. Requiere una sesión de Soporte.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Order'
+      responses:
+        '200':
+          description: Listado de cuentas con metadatos de paginación.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarCuentas'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/cuentas/{id}/activar:
+    post:
+      operationId: activarCuenta
+      summary: Activar una cuenta de administrador
+      description: |
+        Activa una cuenta ADMIN existente. Requiere una sesión de Soporte,
+        Origin exacto y prueba CSRF firmada.
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Identificador de la cuenta de administrador.
+      responses:
+        '200':
+          description: Cuenta activada.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuenta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/cuentas/{id}/desactivar:
+    post:
+      operationId: desactivarCuenta
+      summary: Desactivar una cuenta de administrador
+      description: |
+        Desactiva una cuenta ADMIN e invalida sus sesiones abiertas. Requiere
+        una sesión de Soporte, Origin exacto y prueba CSRF firmada.
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Identificador de la cuenta de administrador.
+      responses:
+        '200':
+          description: Cuenta desactivada.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuenta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/cuentas/{id}/contrasena:
+    post:
+      operationId: restablecerContrasenaCuenta
+      summary: Cambiar la contraseña de una cuenta ADMIN e invalidar sus sesiones
+      description: Requiere una sesión de Soporte. La cuenta de Soporte está protegida.
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contrasena]
+              properties:
+                contrasena: {type: string, minLength: 6, pattern: '[0-9]', description: Máximo de 128 bytes.}
+      responses:
+        '204': {description: Contraseña actualizada.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/catalogos/facultades:
+    get:
+      operationId: listarFacultades
+      summary: Listar facultades
+      description: Orden por nombre normalizado e ID. Muestra facultades activas por defecto.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaAcademica'
+        - $ref: '#/components/parameters/IncluirInactivas'
+        - $ref: '#/components/parameters/OrdenAcademico'
+        - $ref: '#/components/parameters/DireccionAcademica'
+      responses:
+        '200':
+          description: Listado del core y metadatos de paginación.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarFacultades'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/facultades/{id}:
+    get:
+      operationId: consultarFacultad
+      summary: Consultar una facultad del core
+      description: Incluye facultades inactivas para consultar referencias históricas.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/UUIDCatalogo'
+      responses:
+        '200':
+          description: Registro del catálogo académico del core.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Facultad'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/carreras:
+    get:
+      operationId: listarCarreras
+      summary: Listar carreras
+      description: Orden por nombre normalizado e ID. Por defecto exige que la carrera y su facultad estén activas.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaAcademica'
+        - $ref: '#/components/parameters/IncluirInactivas'
+        - $ref: '#/components/parameters/OrdenAcademico'
+        - $ref: '#/components/parameters/DireccionAcademica'
+        - $ref: '#/components/parameters/FacultadID'
+      responses:
+        '200':
+          description: Listado del core y metadatos de paginación.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarCarreras'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/carreras/{id}:
+    get:
+      operationId: consultarCarrera
+      summary: Consultar una carrera del core
+      description: Incluye carreras inactivas y carreras de facultades inactivas para consultar referencias históricas.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/UUIDCatalogo'
+      responses:
+        '200':
+          description: Registro del catálogo académico del core.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Carrera'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/health/live:
+    get:
+      operationId: getLiveness
+      summary: Comprobar el proceso HTTP sin depender de PostgreSQL
+      responses:
+        '200':
+          description: Proceso disponible
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOK'
+        '500':
+          $ref: '#/components/responses/LegacyInternalError'
+  /api/health/ready:
+    get:
+      operationId: getReadiness
+      summary: Comprobar conexión PostgreSQL con plazo máximo de dos segundos
+      description: No comprueba tablas ni versión de migración. Respeta cancelación del cliente.
+      responses:
+        '200':
+          description: PostgreSQL disponible
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOK'
+        '503':
+          description: PostgreSQL no disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    const: unavailable
+        '500':
+          $ref: '#/components/responses/LegacyInternalError'
+  /api/v1/catalogos/departamentos:
+    get:
+      operationId: listarDepartamentos
+      summary: Listar departamentos
+      description: Lista los departamentos del catálogo canónico. Orden por código e ID.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página de lugares canónicos. Un filtro sin coincidencias devuelve una lista vacía.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarLugaresTerritoriales'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/municipios:
+    get:
+      operationId: listarMunicipios
+      summary: Listar municipios
+      description: Lista los municipios vinculados al departamento indicado. Orden por código e ID.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: departamento_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Página de lugares canónicos. Un filtro sin coincidencias devuelve una lista vacía.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarLugaresTerritoriales'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/distritos:
+    get:
+      operationId: listarDistritos
+      summary: Listar distritos
+      description: Lista los distritos vinculados al municipio indicado. Orden por código e ID.
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: municipio_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Página de lugares canónicos. Un filtro sin coincidencias devuelve una lista vacía.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListarLugaresTerritoriales'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/tipos-proyecto:
+    get:
+      operationId: listarTiposProyecto
+      summary: Listar tipos de proyecto
+      security:
+        - AdminCookie: []
+      description: Activos por defecto. Orden ascendente por nombre e ID.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaClasificacion'
+        - $ref: '#/components/parameters/IncluirInactivosClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaginaClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    post:
+      operationId: crearTipoProyecto
+      summary: Crear tipo de proyecto
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '201':
+          $ref: '#/components/responses/OpcionClasificacionCreada'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/tipos-proyecto/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    get:
+      operationId: consultarTipoProyecto
+      summary: Consultar tipo de proyecto
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    patch:
+      operationId: editarTipoProyecto
+      summary: Editar nombre de tipo de proyecto
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/tipos-proyecto/{id}/desactivar:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    post:
+      operationId: desactivarTipoProyecto
+      summary: Desactivar tipo de proyecto
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/areas:
+    get:
+      operationId: listarAreas
+      summary: Listar áreas
+      security:
+        - AdminCookie: []
+      description: Activos por defecto. Orden ascendente por nombre e ID.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaClasificacion'
+        - $ref: '#/components/parameters/IncluirInactivosClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaginaClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    post:
+      operationId: crearArea
+      summary: Crear área
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '201':
+          $ref: '#/components/responses/OpcionClasificacionCreada'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/areas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    get:
+      operationId: consultarArea
+      summary: Consultar área
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    patch:
+      operationId: editarArea
+      summary: Editar nombre de área
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/areas/{id}/desactivar:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    post:
+      operationId: desactivarArea
+      summary: Desactivar área
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/modalidades:
+    get:
+      operationId: listarModalidades
+      summary: Listar modalidades
+      security:
+        - AdminCookie: []
+      description: Activos por defecto. Orden ascendente por nombre e ID.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaClasificacion'
+        - $ref: '#/components/parameters/IncluirInactivosClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaginaClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    post:
+      operationId: crearModalidad
+      summary: Crear modalidad
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '201':
+          $ref: '#/components/responses/OpcionClasificacionCreada'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/modalidades/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    get:
+      operationId: consultarModalidad
+      summary: Consultar modalidad
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    patch:
+      operationId: editarModalidad
+      summary: Editar nombre de modalidad
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/NombreClasificacion'
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/catalogos/modalidades/{id}/desactivar:
+    parameters:
+      - $ref: '#/components/parameters/UUIDClasificacion'
+    post:
+      operationId: desactivarModalidad
+      summary: Desactivar modalidad
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OpcionClasificacion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/proyectos:
+    get:
+      operationId: listarProyectos
+      summary: Buscar proyectos por título, institución o correlativo CSS
+      security: [{AdminCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: institucion_id, in: query, schema: {type: string, format: uuid}}
+        - {name: estado, in: query, schema: {type: string}}
+        - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
+      responses:
+        '200': {description: Proyectos y paginación.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {description: Catálogo del core no disponible.}
+    post:
+      operationId: crearProyecto
+      summary: Registrar un proyecto activo
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody: {$ref: '#/components/requestBodies/DatosProyecto'}
+      responses:
+        '201': {description: Proyecto creado.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {description: Escrituras deshabilitadas o base de datos no disponible.}
+  /api/v1/proyectos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: consultarProyecto
+      summary: Consultar proyecto y sus referencias vigentes e históricas
+      security: [{AdminCookie: []}]
+      responses:
+        '200': {description: Detalle del proyecto.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      operationId: editarProyecto
+      summary: Editar un proyecto conservando institución y estado
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody: {$ref: '#/components/requestBodies/DatosProyecto'}
+      responses:
+        '200': {description: Proyecto guardado.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {description: Escrituras deshabilitadas o base de datos no disponible.}
+  /api/v1/catalogos/carreras/{id}/coordinador:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: consultarCoordinadorCarrera
+      summary: Consultar el nombre de coordinador de una carrera
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/CoordinadorCarrera'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+    put:
+      operationId: guardarCoordinadorCarrera
+      summary: Guardar o retirar el nombre de coordinador
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [coordinador_nombre]
+              properties:
+                coordinador_nombre:
+                  type: [string, 'null']
+                  description: Nombre de hasta 200 caracteres después de recortar espacios exteriores. Enviar null para retirarlo.
+      responses:
+        '200':
+          $ref: '#/components/responses/CoordinadorCarrera'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/CatalogoNoDisponible'
+  /api/v1/instituciones:
+    get:
+      operationId: listarInstituciones
+      summary: Listar instituciones
+      security:
+        - AdminCookie: []
+      description: Lista instituciones activas por defecto y ordena por nombre e ID.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/BusquedaInstitucion'
+        - $ref: '#/components/parameters/IncluirInactivas'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaginaInstituciones'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/InstitucionesNoDisponible'
+    post:
+      operationId: crearInstitucion
+      summary: Crear una institución
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/DatosInstitucion'
+      responses:
+        '201':
+          $ref: '#/components/responses/InstitucionCreada'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/InstitucionesNoDisponible'
+  /api/v1/instituciones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: consultarInstitucion
+      summary: Consultar una institución, incluso si está inactiva
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Institucion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstitucionesNoDisponible'
+    put:
+      operationId: editarInstitucion
+      summary: Reemplazar el nombre y la sede opcional de una institución
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        $ref: '#/components/requestBodies/DatosInstitucion'
+      responses:
+        '200':
+          $ref: '#/components/responses/Institucion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/InstitucionesNoDisponible'
+  /api/v1/instituciones/{id}/desactivar:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    post:
+      operationId: desactivarInstitucion
+      summary: Desactivar una institución y conservar sus vínculos
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Institucion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/InstitucionesNoDisponible'
+  /api/v1/estudiantes:
+    get:
+      operationId: listarEstudiantes
+      summary: Buscar expedientes por nombre o carnet
+      security:
+        - AdminCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+        - name: facultad_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: carrera_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Expedientes ordenados por nombre e ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [estudiantes, pagina]
+                properties:
+                  estudiantes:
+                    type: array
+                    items: {$ref: '#/components/schemas/Estudiante'}
+                  pagina:
+                    type: object
+                    required: [page, page_size, total]
+                    properties:
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+                      total: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {description: Base de datos no disponible.}
+    post:
+      operationId: crearEstudiante
+      summary: Crear un expediente
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DatosEstudiante'
+                - required: [nombres, apellidos]
+                  properties:
+                    nombres: {type: string}
+                    apellidos: {type: string}
+      responses:
+        '201':
+          description: Expediente creado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Estudiante'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '503': {description: Base de datos o historial académico no disponible.}
+  /api/v1/estudiantes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: consultarEstudiante
+      summary: Consultar expediente e historial académico
+      security:
+        - AdminCookie: []
+      responses:
+        '200':
+          description: Expediente y vigencias registradas.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Estudiante'
+                  - type: object
+                    required: [historial_disponible, vigencias]
+                    properties:
+                      historial_disponible: {type: boolean}
+                      vigencias:
+                        type: array
+                        items:
+                          type: object
+                          required: [carrera, facultad, desde, hasta, motivo]
+                          properties:
+                            carrera: {$ref: '#/components/schemas/ReferenciaAcademica'}
+                            facultad: {$ref: '#/components/schemas/ReferenciaAcademica'}
+                            desde: {type: [string, 'null'], format: date-time, description: Nulo si se desconoce.}
+                            hasta: {type: [string, 'null'], format: date-time, description: Nulo para la vigencia abierta.}
+                            motivo: {type: [string, 'null']}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {description: Base de datos no disponible.}
+    put:
+      operationId: editarEstudiante
+      summary: Actualizar un expediente y registrar el cambio de carrera si corresponde
+      security:
+        - AdminCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DatosEstudiante'}
+      responses:
+        '200':
+          description: Expediente actualizado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Estudiante'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '503': {description: Base de datos o historial académico no disponible.}
+  /api/v1/proyectos/{id}/participaciones:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: listarParticipacionesProyecto
+      summary: Consultar participaciones del proyecto
+      security: [{AdminCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': {description: Participaciones ordenadas por fecha de asignación e ID, con paginación.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {description: Base de datos del core no disponible.}
+    post:
+      operationId: asignarEstudiante
+      summary: Asignar un estudiante activo a un proyecto activo
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [estudiante_id]
+              properties:
+                estudiante_id: {type: string, format: uuid}
+                confirmar_exceso_cupo: {type: boolean, default: false, description: Confirmación explícita después del aviso de cupo lleno.}
+      responses:
+        '201':
+          description: Participación creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: El campo del error distingue estado, duplicado o cupo pendiente de confirmación.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503': {description: Escrituras deshabilitadas o base de datos del core no disponible.}
+  /api/v1/estudiantes/{id}/participaciones:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: listarParticipacionesEstudiante
+      summary: Consultar participaciones del expediente
+      security: [{AdminCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': {description: Participaciones ordenadas por fecha de asignación e ID, con paginación.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {description: Base de datos del core no disponible.}
+  /api/v1/proyectos/{id}/cierre:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    post:
+      operationId: cerrarProyecto
+      summary: Cancelar o finalizar un proyecto
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accion, fecha_cierre]
+              properties:
+                accion: {type: string, enum: [cancelar, finalizar]}
+                fecha_cierre: {type: string, format: date}
+                motivo: {type: string, maxLength: 500, description: Obligatorio para cancelar o retirar.}
+      responses:
+        '200':
+          description: Estado resultante después de guardar el cierre.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [estado_proyecto]
+                properties:
+                  estado_proyecto: {type: string, enum: [ACTIVO, ABANDONADO, CANCELADO, FINALIZADO]}
+                  estado_participacion: {type: string, enum: [RETIRADA, FINALIZADA]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {description: Escrituras deshabilitadas o base de datos no disponible.}
+  /api/v1/proyectos/{id}/participaciones/{participacion}/cierre:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+      - {name: participacion, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: cerrarParticipacion
+      summary: Retirar o finalizar una participación
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accion, fecha_cierre]
+              properties:
+                accion: {type: string, enum: [retirar, finalizar]}
+                fecha_cierre: {type: string, format: date}
+                motivo: {type: string, maxLength: 500, description: Obligatorio para cancelar o retirar.}
+      responses:
+        '200':
+          description: Estado resultante después de guardar el cierre.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [estado_proyecto]
+                properties:
+                  estado_proyecto: {type: string, enum: [ACTIVO, ABANDONADO, CANCELADO, FINALIZADO]}
+                  estado_participacion: {type: string, enum: [RETIRADA, FINALIZADA]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {description: Escrituras deshabilitadas o base de datos no disponible.}
+  /api/v1/estudiantes/{id}/horas:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: consultarLibroHoras
+      summary: Consultar movimientos y avance independiente por naturaleza
+      security: [{AdminCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Libro paginado. El avance se calcula sobre todos los movimientos del estudiante.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [movimientos, avance, pagina]
+                properties:
+                  movimientos:
+                    type: array
+                    items: {$ref: '#/components/schemas/MovimientoHoras'}
+                  avance:
+                    type: object
+                    required: [internas, externas, internas_pendientes, externas_pendientes, meta_por_categoria]
+                    properties:
+                      internas: {type: integer, minimum: 0}
+                      externas: {type: integer, minimum: 0}
+                      internas_pendientes: {type: integer, minimum: 0}
+                      externas_pendientes: {type: integer, minimum: 0}
+                      meta_por_categoria: {type: integer, const: 300}
+                  pagina:
+                    type: object
+                    required: [page, page_size, total]
+                    properties:
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+                      total: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {description: Base de datos del core no disponible.}
+  /api/v1/estudiantes/{id}/horas.xlsx:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+    get:
+      operationId: exportarLibroHoras
+      summary: Descargar el expediente de horas en Excel
+      security: [{AdminCookie: []}]
+      responses:
+        '200':
+          description: Archivo XLSX con el resumen y los movimientos por categoría.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {description: El expediente supera los 5000 movimientos.}
+  /api/v1/proyectos/{id}/participaciones/{participacion}/horas:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+      - {name: participacion, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: acreditarHoras
+      summary: Acreditar horas enteras en una participación abierta
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [horas, fecha_horas, concepto, solicitud_id, categoria_horas]
+              properties:
+                horas: {type: integer, minimum: 1, maximum: 2147483647}
+                categoria_horas: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES]}
+                fecha_horas: {type: string, format: date, description: Desde la asignación hasta hoy en El Salvador.}
+                concepto: {type: string, minLength: 1, maxLength: 500}
+                solicitud_id: {type: string, format: uuid, description: Reutilizar la misma clave al reintentar con los mismos datos.}
+      responses:
+        '200':
+          description: Reintento idéntico. Devuelve el movimiento ya guardado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReciboHoras'}
+        '201':
+          description: Movimiento registrado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReciboHoras'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: Participación cerrada o clave usada con otros datos.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503': {description: Acreditación deshabilitada o base de datos no disponible.}
+  /api/v1/reportes/actividad:
+    get:
+      operationId: consultarActividad
+      summary: Consultar actividad por fecha efectiva e indicadores por estudiante
+      security: [{AdminCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - {name: desde, in: query, schema: {type: string, format: date}}
+        - {name: hasta, in: query, schema: {type: string, format: date}}
+        - {name: estado, in: query, schema: {type: string}}
+        - {name: departamento_id, in: query, schema: {type: string, format: uuid}}
+        - {name: municipio_id, in: query, schema: {type: string, format: uuid}}
+        - {name: distrito_id, in: query, schema: {type: string, format: uuid}}
+        - {name: carrera_id, in: query, schema: {type: string, format: uuid}}
+        - {name: tipo_id, in: query, schema: {type: string, format: uuid}}
+        - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
+      responses:
+        '200':
+          description: Resumen y movimientos paginados. Las dimensiones sin evidencia histórica son nulas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReporteActividad'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {description: El core no pudo atender la consulta.}
+  /api/v1/reportes/actividad.xlsx:
+    get:
+      operationId: exportarActividad
+      summary: Descargar resumen y movimientos del mismo informe
+      security: [{AdminCookie: []}]
+      parameters:
+        - {name: desde, in: query, schema: {type: string, format: date}}
+        - {name: hasta, in: query, schema: {type: string, format: date}}
+        - {name: estado, in: query, schema: {type: string}}
+        - {name: departamento_id, in: query, schema: {type: string, format: uuid}}
+        - {name: municipio_id, in: query, schema: {type: string, format: uuid}}
+        - {name: distrito_id, in: query, schema: {type: string, format: uuid}}
+        - {name: carrera_id, in: query, schema: {type: string, format: uuid}}
+        - {name: tipo_id, in: query, schema: {type: string, format: uuid}}
+        - {name: area_id, in: query, style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}}
+        - {name: categoria_horas, in: query, schema: {type: string, enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, SIN_CLASIFICAR]}}
+      responses:
+        '200':
+          description: Archivo XLSX con hojas Resumen y Movimientos.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        '413':
+          description: El resultado supera 5000 movimientos. Reduce el intervalo o aplica más filtros.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {description: El core no pudo atender la consulta.}
+components:
+  securitySchemes:
+    CSRFHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Debe coincidir con hs_csrf y tener firma válida ligada al JWT para mutaciones autenticadas. Origin exacto también es obligatorio.
+    AdminCookie:
+      type: apiKey
+      in: cookie
+      name: hs_access
+      description: JWT HS256 de dos horas, emitido por el login y validado contra la cuenta activa.
+  headers:
+    RequestID:
+      description: Identificador de correlación de la petición
+      schema:
+        type: string
+  requestBodies:
+    DatosProyecto:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [titulo, institucion_id, distrito_id, tipo_id, area_id, modalidad_id, responsable]
+            properties:
+              titulo: {type: string, minLength: 1, maxLength: 300}
+              descripcion: {type: string, maxLength: 10000}
+              institucion_id: {type: string, format: uuid}
+              distrito_id: {type: string, format: uuid}
+              tipo_id: {type: string, format: uuid}
+              area_id: {type: string, format: uuid}
+              modalidad_id: {type: string, format: uuid}
+              naturaleza: {type: string, enum: [EXTERNA, INTERNA], default: EXTERNA}
+              fecha_inicio: {type: [string, 'null'], format: date}
+              cupo: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+              responsable:
+                type: object
+                additionalProperties: false
+                required: [nombre]
+                properties:
+                  nombre: {type: string, minLength: 1, maxLength: 200}
+                  correo: {type: [string, 'null'], format: email}
+                  telefono: {type: [string, 'null']}
+                  extension: {type: [string, 'null']}
+    DatosInstitucion:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [nombre]
+            properties:
+              nombre:
+                type: string
+                minLength: 1
+                description: Nombre único de hasta 200 caracteres después de recortar espacios exteriores.
+              distrito_id:
+                type: [string, 'null']
+                format: uuid
+                description: UUID del distrito canónico de la sede. Omitirlo o enviar null deja la institución sin sede canónica.
+              contacto:
+                description: Bloque opcional. Si se omite o es null durante la edición, se conserva el contacto existente.
+                anyOf:
+                  - type: object
+                    additionalProperties: false
+                    required: [nombre]
+                    properties:
+                      nombre:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                      correo:
+                        type: [string, 'null']
+                        format: email
+                      telefono:
+                        type: [string, 'null']
+                        minLength: 8
+                        maxLength: 20
+                      extension:
+                        type: [string, 'null']
+                        maxLength: 200
+                        description: Requiere teléfono. Se conserva como texto.
+                  - type: 'null'
+    NombreClasificacion:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [nombre]
+            properties:
+              nombre:
+                type: string
+                minLength: 1
+                description: Nombre de hasta 200 caracteres después de recortar espacios exteriores.
+  schemas:
+    TotalAnalitica:
+      type: object
+      required: [nombre, total]
+      properties:
+        nombre: {type: string}
+        total: {type: integer, minimum: 0}
+    CategoriaMovimiento:
+      type: [string, 'null']
+      enum: [HABILIDADES_BLANDAS, TERRITORIO, PROFESIONALIZANTES, null]
+      description: Nula cuando no se registró una categoría.
+    ReporteActividad:
+      type: object
+      required: [resumen, analitica, movimientos, pagina]
+      properties:
+        resumen:
+          type: object
+          required: [estudiantes, participaciones, proyectos, internas, externas, cumplimientos_conocidos]
+          properties:
+            estudiantes: {type: integer, minimum: 0}
+            participaciones: {type: integer, minimum: 0}
+            proyectos: {type: integer, minimum: 0}
+            internas: {type: integer, minimum: 0}
+            externas: {type: integer, minimum: 0}
+            cumplimientos_conocidos: {type: integer, minimum: 0}
+        analitica:
+          type: object
+          required: [categorias_horas, generos]
+          properties:
+            categorias_horas:
+              type: array
+              description: Total de horas por categoría en la selección.
+              items: {$ref: '#/components/schemas/TotalAnalitica'}
+            generos:
+              type: array
+              description: Estudiantes únicos con actividad por género registrado.
+              items: {$ref: '#/components/schemas/TotalAnalitica'}
+        movimientos:
+          type: array
+          items:
+            type: object
+            required: [carnet, estudiante, proyecto, fecha_horas, horas, naturaleza, categoria_horas, facultad, carrera, tipo, area, area_css, distrito, estado]
+            properties:
+              carnet: {type: string}
+              estudiante: {type: string}
+              proyecto: {type: string}
+              fecha_horas: {type: string, format: date}
+              horas: {type: integer, minimum: 1}
+              naturaleza: {type: string, enum: [INTERNA, EXTERNA]}
+              categoria_horas: {$ref: '#/components/schemas/CategoriaMovimiento'}
+              facultad: {type: [string, 'null']}
+              carrera: {type: [string, 'null']}
+              tipo: {type: [string, 'null']}
+              area: {type: [string, 'null']}
+              area_css: {type: [string, 'null']}
+              distrito: {type: [string, 'null']}
+              estado: {type: string}
+        pagina:
+          type: object
+          required: [page, page_size, total]
+          properties:
+            page: {type: integer, minimum: 1}
+            page_size: {type: integer, minimum: 1, maximum: 100}
+            total: {type: integer, minimum: 0}
+    MovimientoHoras:
+      type: object
+      required: [id, proyecto_id, proyecto, horas, naturaleza, categoria_horas, fecha_horas, registrado_en, origen, concepto, administrador_id, usuario_core_id]
+      properties:
+        id: {type: string, format: uuid}
+        proyecto_id: {type: string, format: uuid}
+        proyecto: {type: string}
+        horas: {type: integer, minimum: 1}
+        naturaleza: {type: string, enum: [INTERNA, EXTERNA]}
+        categoria_horas: {$ref: '#/components/schemas/CategoriaMovimiento'}
+        fecha_horas: {type: string, format: date}
+        registrado_en: {type: string, format: date-time}
+        origen: {type: string, enum: [IMPORTACION, MANUAL]}
+        concepto: {type: [string, 'null']}
+        administrador_id: {type: [string, 'null'], format: uuid}
+        usuario_core_id: {type: [string, 'null'], format: uuid}
+    ReciboHoras:
+      type: object
+      required: [id, repetida]
+      properties:
+        id: {type: string, format: uuid}
+        repetida: {type: boolean}
+    ReferenciaAcademica:
+      type: object
+      required: [id, nombre]
+      properties:
+        id: {type: string, format: uuid}
+        nombre: {type: string}
+    Estudiante:
+      type: object
+      required: [id, carnet, nombres, apellidos, nombre_completo, correo_institucional, carrera, facultad, activo]
+      properties:
+        id: {type: string, format: uuid}
+        carnet: {type: string, pattern: '^[0-9]{8}$'}
+        nombres: {type: [string, 'null']}
+        apellidos: {type: [string, 'null']}
+        nombre_completo: {type: string}
+        correo_institucional: {type: string, format: email}
+        carrera: {$ref: '#/components/schemas/ReferenciaAcademica'}
+        facultad: {$ref: '#/components/schemas/ReferenciaAcademica'}
+        activo: {type: boolean}
+    DatosEstudiante:
+      type: object
+      additionalProperties: false
+      required: [carnet, correo_institucional, carrera_id]
+      properties:
+        carnet: {type: string, pattern: '^[0-9]{8}$'}
+        nombres: {type: [string, 'null'], minLength: 1, maxLength: 120}
+        apellidos: {type: [string, 'null'], minLength: 1, maxLength: 120}
+        correo_institucional: {type: string, format: email, pattern: '@uca\.edu\.sv$'}
+        carrera_id: {type: string, format: uuid}
+        motivo_cambio_carrera: {type: string, maxLength: 500, description: Obligatorio al cambiar de carrera.}
+    Institucion:
+      type: object
+      additionalProperties: false
+      required: [id, nombre, codigo_css, activo, sede, ubicacion_heredada, contacto]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        codigo_css:
+          type: [string, 'null']
+        activo:
+          type: boolean
+        sede:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [distrito_id, nombre]
+          properties:
+            distrito_id:
+              type: string
+              format: uuid
+            nombre:
+              type: string
+        ubicacion_heredada:
+          type: [string, 'null']
+        contacto:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [nombre, correo, telefono, extension]
+          properties:
+            nombre:
+              type: [string, 'null']
+            correo:
+              type: [string, 'null']
+            telefono:
+              type: [string, 'null']
+            extension:
+              type: [string, 'null']
+    PaginaInstituciones:
+      type: object
+      additionalProperties: false
+      required: [instituciones, pagina]
+      properties:
+        instituciones:
+          type: array
+          items:
+            $ref: '#/components/schemas/Institucion'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    OpcionClasificacion:
+      type: object
+      additionalProperties: false
+      required: [id, nombre, activo]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        activo:
+          type: boolean
+    PaginaClasificacion:
+      type: object
+      additionalProperties: false
+      required: [opciones, pagina]
+      properties:
+        opciones:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpcionClasificacion'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    LugarTerritorial:
+      type: object
+      additionalProperties: false
+      required: [id, codigo, nombre]
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        padre_id:
+          type: string
+          format: uuid
+          description: UUID del departamento para municipios y del municipio para distritos. Se omite en departamentos.
+    ListarLugaresTerritoriales:
+      type: object
+      additionalProperties: false
+      required: [lugares, pagina]
+      properties:
+        lugares:
+          type: array
+          items:
+            $ref: '#/components/schemas/LugarTerritorial'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    Identidad:
+      type: object
+      additionalProperties: false
+      required: [id, correo, rol]
+      properties:
+        rol: {type: string, enum: [ADMIN, SOPORTE]}
+        id:
+          type: string
+          format: uuid
+          description: Identificador de la cuenta de administrador (sub del JWT).
+        correo:
+          type: string
+          format: email
+          description: Correo canónico de la cuenta autenticada.
+    Cuenta:
+      type: object
+      additionalProperties: false
+      required: [id, correo, activo, rol]
+      properties:
+        rol: {type: string, enum: [ADMIN, SOPORTE]}
+        id:
+          type: string
+          format: uuid
+          description: Identificador de la cuenta de administrador.
+        correo:
+          type: string
+          format: email
+          description: Correo canónico de la cuenta de administrador.
+        activo:
+          type: boolean
+          description: Indica si la cuenta puede iniciar sesión.
+    ListarCuentas:
+      type: object
+      additionalProperties: false
+      required: [cuentas, pagina]
+      properties:
+        cuentas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cuenta'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    Facultad:
+      type: object
+      additionalProperties: false
+      required: [id, nombre, activo]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        activo:
+          type: boolean
+    Carrera:
+      type: object
+      additionalProperties: false
+      required: [id, facultad_id, nombre, activo, facultad_activa]
+      properties:
+        id:
+          type: string
+          format: uuid
+        facultad_id:
+          type: string
+          format: uuid
+          description: UUID de la facultad propietaria en el core.
+        nombre:
+          type: string
+        activo:
+          type: boolean
+        facultad_activa:
+          type: boolean
+          description: Para nuevas altas deben estar activas tanto la carrera como su facultad.
+    ListarFacultades:
+      type: object
+      additionalProperties: false
+      required: [facultades, pagina]
+      properties:
+        facultades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facultad'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    ListarCarreras:
+      type: object
+      additionalProperties: false
+      required: [carreras, pagina]
+      properties:
+        carreras:
+          type: array
+          items:
+            $ref: '#/components/schemas/Carrera'
+        pagina:
+          $ref: '#/components/schemas/PageMetadata'
+    HealthOK:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          const: ok
+    LegacyError:
+      description: Rutas fuera de /api/v1 conservan el formato inicial.
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [not_found, method_not_allowed, error]
+    Error:
+      description: |
+        Formato común de /api/v1. Los errores no exponen mensajes originales,
+        SQL, credenciales ni trazas. Una ruta /api/v1 desconocida ya usa este formato.
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              enum: [invalid_json, invalid_pagination, bad_request, unauthorized, forbidden, not_found, method_not_allowed, conflict, too_many_requests, payload_too_large, unsupported_media_type, internal_error, service_unavailable]
+            message:
+              type: string
+            request_id:
+              type: string
+            field:
+              type: string
+              description: Campo de la solicitud al que corresponde el error, si aplica.
+    PageMetadata:
+      description: Metadatos del listado. Total cuenta los registros que coinciden con los filtros antes de paginar.
+      type: object
+      additionalProperties: false
+      required: [page, page_size, total]
+      properties:
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+  parameters:
+    BusquedaInstitucion:
+      name: q
+      in: query
+      description: Fragmento literal del nombre o código CSS, sin distinguir mayúsculas.
+      schema:
+        type: string
+        maxLength: 200
+    UUIDClasificacion:
+      name: id
+      in: path
+      required: true
+      description: UUID de la opción del portal distinto de cero.
+      schema:
+        type: string
+        format: uuid
+    BusquedaClasificacion:
+      name: q
+      in: query
+      description: Fragmento literal del nombre sin distinguir mayúsculas. Vacío equivale a omitir el filtro.
+      schema:
+        type: string
+        maxLength: 200
+    IncluirInactivosClasificacion:
+      name: incluir_inactivos
+      in: query
+      schema:
+        type: boolean
+        default: false
+    UUIDCatalogo:
+      name: id
+      in: path
+      required: true
+      description: UUID del core distinto de cero.
+      schema:
+        type: string
+        format: uuid
+    BusquedaAcademica:
+      name: q
+      in: query
+      description: Fragmento del nombre. La búsqueda ignora mayúsculas y tildes. Vacío equivale a omitir el filtro.
+      schema:
+        type: string
+    IncluirInactivas:
+      name: incluir_inactivas
+      in: query
+      description: Indica si el listado incluye opciones inactivas para consulta histórica.
+      schema:
+        type: boolean
+        default: false
+    FacultadID:
+      name: facultad_id
+      in: query
+      description: Restringe las carreras a una facultad del core.
+      schema:
+        type: string
+        format: uuid
+    OrdenAcademico:
+      name: sort
+      in: query
+      schema:
+        type: string
+        const: nombre
+    DireccionAcademica:
+      name: order
+      in: query
+      schema:
+        type: string
+        const: asc
+    Page:
+      name: page
+      in: query
+      description: Una sola ocurrencia; el offset calculado debe caber en int64.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+        default: 1
+    PageSize:
+      name: page_size
+      in: query
+      description: Una sola ocurrencia; valores vacíos o fuera de rango se rechazan.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    Sort:
+      name: sort
+      in: query
+      description: Nombre público de la lista permitida por el módulo; nunca SQL recibido del cliente.
+      schema:
+        type: string
+        minLength: 1
+    Order:
+      name: order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+  responses:
+    Institucion:
+      description: Institución vigente o histórica del core.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Institucion'
+    InstitucionCreada:
+      description: Institución creada como activa.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Institucion'
+    PaginaInstituciones:
+      description: Instituciones y metadatos de paginación.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PaginaInstituciones'
+    InstitucionesNoDisponible:
+      description: La API no pudo operar sobre las instituciones del core.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CoordinadorCarrera:
+      description: Nombre opcional de coordinador guardado por el portal.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [carrera_id, coordinador_nombre]
+            properties:
+              carrera_id:
+                type: string
+                format: uuid
+              coordinador_nombre:
+                type: [string, 'null']
+    OpcionClasificacion:
+      description: Opción vigente o histórica del catálogo.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OpcionClasificacion'
+    OpcionClasificacionCreada:
+      description: Opción creada como activa.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OpcionClasificacion'
+    PaginaClasificacion:
+      description: Opciones del catálogo y metadatos de paginación.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PaginaClasificacion'
+    CatalogoNoDisponible:
+      description: 503 cuando la API no puede operar sobre el catálogo.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    LegacyInternalError:
+      description: Error interno genérico en salud
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LegacyError'
+    BadRequest:
+      description: 400; JSON inválido, campos desconocidos o parámetros fuera de rango
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 401; credenciales ausentes, inválidas, vencidas o cuenta inexistente/inactiva, sin revelar cuál
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: 429; límite de intentos de inicio de sesión excedido
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+          description: Segundos restantes antes de reintentar.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 403; operación no permitida
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 404; recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MethodNotAllowed:
+      description: 405; método no permitido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 409; conflicto con el estado actual
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: 413; cuerpo superior a 1 MiB (incluido espacio al final)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: 415; se requiere application/json, con charset opcional
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: 500; error interno genérico
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
