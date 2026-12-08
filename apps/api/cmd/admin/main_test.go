@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -83,14 +84,11 @@ func TestCreatePostgreSQL(t *testing.T) {
 	}
 	defer conn.Close(context.Background())
 	repo := admin.NewRepository(conn)
-	suffix := time.Now().UnixNano()
-	emails := []string{fmt.Sprintf("cli-a-%d@example.test", suffix), fmt.Sprintf("cli-b-%d@example.test", suffix), fmt.Sprintf("cli-c-%d@example.test", suffix)}
-	created := []string{}
-	defer func() {
-		if _, err := conn.Exec(context.Background(), "DELETE FROM horas_sociales.administrador WHERE correo = ANY($1::text[])", created); err != nil {
-			t.Error("no se limpiaron fixtures de CLI")
-		}
-	}()
+	suffix := os.Getenv("HS_TEST_ADMIN_CLI_RUN")
+	if _, err := strconv.ParseUint(suffix, 10, 64); err != nil {
+		t.Fatal("se exige un identificador numérico para los fixtures")
+	}
+	emails := []string{fmt.Sprintf("cli-a-%s@example.test", suffix), fmt.Sprintf("cli-b-%s@example.test", suffix), fmt.Sprintf("cli-c-%s@example.test", suffix)}
 	secret := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(secret, []byte("prueba1"), 0600); err != nil {
 		t.Fatal(err)
@@ -103,12 +101,7 @@ func TestCreatePostgreSQL(t *testing.T) {
 	var output bytes.Buffer
 	create := func(email string) error {
 		output.Reset()
-		err := run([]string{"create", "--email", email, "--password-file", secret}, input, &output, &output)
-		if err == nil {
-			canonical, _ := admin.CanonicalEmail(email)
-			created = append(created, canonical)
-		}
-		return err
+		return run([]string{"create", "--email", email, "--password-file", secret}, input, &output, &output)
 	}
 	if err := create(" " + strings.ToUpper(emails[0]) + " "); err != nil {
 		t.Fatal(err)
