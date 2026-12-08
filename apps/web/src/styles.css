@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --paper: light-dark(#F6F5F0, #101923);
   --surface: light-dark(#FFFEFB, #172432);
   --ink: light-dark(#142B3E, #F0F3F5);
@@ -34,8 +34,13 @@
   --radius: 10px;
   background: var(--paper);
 }
-:root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root), ::view-transition-new(root) {
+    animation-duration: 240ms;
+    animation-timing-function: ease-in-out;
+  }
+}
 body { margin: 0; }
 .archivo-access, .archivo-message { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; background: var(--paper); color: var(--ink); }
 .archivo-access { min-height: 100svh; display: grid; grid-template-columns: 1.05fr 1fr; }

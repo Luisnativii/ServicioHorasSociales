@@ -1,8 +1,8 @@
+import { flushSync } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 
 type Theme = 'light' | 'dark';
 const storageKey = 'hs-theme';
-const systemScheme = window.matchMedia('(prefers-color-scheme: dark)');
 const ThemeContext = createContext<{ theme: Theme; toggleTheme: () => void } | null>(null);
 
 function parseTheme(value: string | null | undefined): Theme | null {
@@ -10,37 +10,37 @@ function parseTheme(value: string | null | undefined): Theme | null {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreference] = useState(() => parseTheme(document.documentElement.dataset.theme));
-  const [systemDark, setSystemDark] = useState(systemScheme.matches);
-  const theme: Theme = preference ?? (systemDark ? 'dark' : 'light');
+  const [theme, setTheme] = useState<Theme>(() => parseTheme(document.documentElement.dataset.theme) ?? 'light');
 
   useEffect(() => {
-    function updateSystem(event: MediaQueryListEvent) { setSystemDark(event.matches); }
     function updatePreference(event: StorageEvent) {
-      if (event.key === storageKey || event.key === null) setPreference(parseTheme(event.newValue));
+      if (event.key === storageKey || event.key === null) setTheme(parseTheme(event.newValue) ?? 'light');
     }
-    systemScheme.addEventListener('change', updateSystem);
     window.addEventListener('storage', updatePreference);
-    return () => {
-      systemScheme.removeEventListener('change', updateSystem);
-      window.removeEventListener('storage', updatePreference);
-    };
+    return () => window.removeEventListener('storage', updatePreference);
   }, []);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (preference) root.dataset.theme = preference;
-    else delete root.dataset.theme;
+    root.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).backgroundColor);
-  }, [preference, theme]);
+  }, [theme]);
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
-    setPreference(next);
-    try {
-      localStorage.setItem(storageKey, next);
-    } catch {
-      // The theme can still be used for this visit if storage is unavailable.
+    function applyTheme() {
+      setTheme(next);
+      try {
+        localStorage.setItem(storageKey, next);
+      } catch {
+        // The theme can still be used for this visit if storage is unavailable.
+      }
+    }
+
+    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(() => flushSync(applyTheme));
+    } else {
+      applyTheme();
     }
   }
 
