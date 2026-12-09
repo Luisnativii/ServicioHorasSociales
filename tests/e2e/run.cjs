@@ -168,8 +168,24 @@ async function journey(browser, withReports) {
   await dialog.getByLabel('Concepto', { exact: true }).fill('Movimiento E2E80 ' + run);
   await dialog.getByRole('button', { name: 'Acreditar', exact: true }).click();
   await page.getByText('Horas acreditadas.').waitFor();
+  await button(page, 'Acreditar horas').click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Horas', { exact: true }).fill('1');
+  await dialog.locator('select[name=categoria_horas]').selectOption('TERRITORIO');
+  const revokeConcept = 'Movimiento a revocar E2E80 ' + run;
+  await dialog.getByLabel('Concepto', { exact: true }).fill(revokeConcept);
+  await dialog.getByRole('button', { name: 'Acreditar', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
   await page.goto(studentURL);
   await page.getByRole('link', { name: title }).first().waitFor();
+  stage = 'revocación de una acreditación de Servicio';
+  await page.getByText('8 de 300 · 292 pendientes', { exact: true }).waitFor();
+  await page.getByText('Ver detalle de horas', { exact: false }).click();
+  const movement = page.getByRole('row').filter({ hasText: revokeConcept });
+  await movement.getByRole('button', { name: 'Revocar', exact: true }).click();
+  await movement.getByLabel('Motivo', { exact: true }).fill('Corrección E2E80 ' + run);
+  await movement.getByRole('button', { name: 'Confirmar revocación', exact: true }).click();
+  await page.getByText('Acreditación revocada.', { exact: true }).waitFor();
   await page.getByText('7 de 300 · 293 pendientes', { exact: true }).waitFor();
   if (mobile) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 

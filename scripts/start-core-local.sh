@@ -65,6 +65,8 @@ db_sql < deploy/core-local/categoria-horas.sql
 
 dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v app_role=hs_app -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < deploy/core-local/horas-permisos.sql
+dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v app_role=hs_app -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < deploy/core-local/revocar-horas.sql
 
 if [ "$bootstrap" = core-demo ]; then
   if [ "$(db_sql -Atc 'SELECT EXISTS (SELECT FROM horas_sociales.administrador WHERE activo)')" != t ]; then

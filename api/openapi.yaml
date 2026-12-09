@@ -883,6 +883,7 @@ paths:
     get:
       operationId: consultarProyecto
       summary: Consultar proyecto y sus referencias vigentes e históricas
+      description: La respuesta incluye revision. Al editar, se puede enviar ese valor para detectar cambios concurrentes.
       security: [{AdminCookie: []}]
       responses:
         '200': {description: Detalle del proyecto.}
@@ -1381,6 +1382,32 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {description: Base de datos del core no disponible.}
+  /api/v1/estudiantes/{id}/horas/{movimiento}/revocacion:
+    parameters:
+      - $ref: '#/components/parameters/UUIDCatalogo'
+      - {name: movimiento, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: revocarHoras
+      summary: Revocar una acreditación de Servicio en una participación abierta
+      security: [{AdminCookie: [], CSRFHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '204': {description: Acreditación revocada o revocación ya registrada.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {description: Escrituras deshabilitadas o base de datos no disponible.}
   /api/v1/estudiantes/{id}/horas.xlsx:
     parameters:
       - $ref: '#/components/parameters/UUIDCatalogo'
@@ -1524,6 +1551,7 @@ components:
             additionalProperties: false
             required: [titulo, institucion_id, distrito_id, tipo_id, area_id, modalidad_id, responsable]
             properties:
+              revision: {type: string, format: date-time, description: Revisión devuelta al consultar el proyecto.}
               titulo: {type: string, minLength: 1, maxLength: 300}
               descripcion: {type: string, maxLength: 10000}
               institucion_id: {type: string, format: uuid}
@@ -1662,7 +1690,7 @@ components:
             total: {type: integer, minimum: 0}
     MovimientoHoras:
       type: object
-      required: [id, proyecto_id, proyecto, horas, naturaleza, categoria_horas, fecha_horas, registrado_en, origen, concepto, administrador_id, usuario_core_id]
+      required: [id, proyecto_id, proyecto, horas, naturaleza, categoria_horas, fecha_horas, registrado_en, origen, concepto, administrador_id, usuario_core_id, revocable]
       properties:
         id: {type: string, format: uuid}
         proyecto_id: {type: string, format: uuid}
@@ -1676,6 +1704,7 @@ components:
         concepto: {type: [string, 'null']}
         administrador_id: {type: [string, 'null'], format: uuid}
         usuario_core_id: {type: [string, 'null'], format: uuid}
+        revocable: {type: boolean}
     ReciboHoras:
       type: object
       required: [id, repetida]

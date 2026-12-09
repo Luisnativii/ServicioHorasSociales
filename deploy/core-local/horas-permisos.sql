@@ -14,8 +14,8 @@ BEGIN
     END IF;
 END
 $check$;
-GRANT SELECT (id,enrollment_id,horas,naturaleza,fecha_horas,registrado_en,solicitud_id,origen,concepto,descripcion,registrado_por,categoria_horas),
-      INSERT (enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas)
+GRANT SELECT (id,enrollment_id,horas,naturaleza,fecha_horas,registrado_en,solicitud_id,origen,concepto,descripcion,registrado_por,categoria_horas,aplicativo_origen),
+      INSERT (enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas,aplicativo_origen)
   ON public.hour_movements TO :"app_role";
 GRANT SELECT (genero) ON public.students TO :"app_role";
 COMMIT;

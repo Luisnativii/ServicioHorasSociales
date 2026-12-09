@@ -1,0 +1,50 @@
+name: hs-servicio
+
+services:
+  api:
+    image: ${HS_PORTAL_API_IMAGE:?Imagen versionada de la API}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${HS_PORTAL_DATABASE_URL:?Inyectar la conexión del rol de Servicio}
+      APP_ORIGIN: ${HS_PORTAL_HTTPS_ORIGIN:?Origen HTTPS exacto del Portal}
+      JWT_KEY_FILE: /run/secrets/portal_jwt
+      DB_MAX_CONNS: ${HS_PORTAL_DB_MAX_CONNS:-5}
+      CHECK_CORE_CATALOG: "true"
+      PROJECTS_WRITES_ENABLED: ${PROJECTS_WRITES_ENABLED:-false}
+      ENROLLMENTS_WRITES_ENABLED: ${ENROLLMENTS_WRITES_ENABLED:-false}
+      CLOSURES_WRITES_ENABLED: ${CLOSURES_WRITES_ENABLED:-false}
+      HOURS_WRITES_ENABLED: ${HOURS_WRITES_ENABLED:-false}
+    secrets: [portal_jwt]
+    networks: [portal, core]
+    healthcheck:
+      test: [CMD, /api, healthcheck]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+  web:
+    image: ${HS_PORTAL_WEB_IMAGE:?Imagen versionada de la web}
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [portal]
+    ports:
+      - "127.0.0.1:${HS_PORTAL_LOOPBACK_PORT:-18082}:8080"
+
+  migrator:
+    image: ${HS_PORTAL_MIGRATOR_IMAGE:?Imagen versionada de Goose}
+    profiles: [tools]
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: ${HS_PORTAL_MIGRATOR_URL:?Inyectar la conexión del migrador de Servicio}
+    networks: [core]
+
+networks:
+  portal: {}
+  core:
+    external: true
+    name: ${HS_CORE_DOCKER_NETWORK:?Red Docker existente del Core}
+
+secrets:
+  portal_jwt:
+    file: ${HS_PORTAL_JWT_KEY_PATH:?Ruta del archivo de clave JWT}

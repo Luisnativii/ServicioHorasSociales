@@ -35,6 +35,11 @@ DO $$ BEGIN
       ON horas_sociales.administrador TO hs_app;
   END IF;
 END $$;
+DO $$ BEGIN
+  IF to_regclass('horas_sociales.hora_revocada') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON horas_sociales.hora_revocada FROM hs_app;
+  END IF;
+END $$;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA horas_sociales TO hs_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE hs_migrator IN SCHEMA horas_sociales
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hs_app;

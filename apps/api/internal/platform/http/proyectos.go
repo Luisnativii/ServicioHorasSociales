@@ -185,6 +185,11 @@ func validateProject(input *proyectos.Input) string {
 			return "fecha_inicio"
 		}
 	}
+	if input.Revision != nil {
+		if _, err := time.Parse(time.RFC3339Nano, *input.Revision); err != nil {
+			return "revision"
+		}
+	}
 	c := &input.Responsable
 	c.Nombre = strings.TrimSpace(c.Nombre)
 	contact := contactoInstitucion{Nombre: &c.Nombre, Correo: c.Correo, Telefono: c.Telefono, Extension: c.Extension}
@@ -202,6 +207,8 @@ func writeProject(w http.ResponseWriter, r *http.Request, status int, item any, 
 		WriteJSON(w, r, status, item)
 	case errors.Is(err, proyectos.ErrTerminal):
 		writeFieldError(w, r, "conflict", "estado_proyecto")
+	case errors.Is(err, proyectos.ErrRevision):
+		writeFieldError(w, r, "conflict", "revision")
 	case errors.Is(err, pgx.ErrNoRows):
 		WriteError(w, r, "not_found")
 	case errors.As(err, &field):
