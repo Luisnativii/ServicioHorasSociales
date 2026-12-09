@@ -11,6 +11,7 @@ import (
 )
 
 var ErrTerminal = errors.New("proyecto cerrado")
+var ErrRevision = errors.New("el proyecto cambió desde que se abrió el formulario")
 
 type FieldError string
 
@@ -35,6 +36,7 @@ type Input struct {
 	Area        string  `json:"area_id"`
 	Modalidad   string  `json:"modalidad_id"`
 	Responsable Contact `json:"responsable"`
+	Revision    *string `json:"revision,omitempty"`
 }
 
 type Repository struct{ pool *pgxpool.Pool }
@@ -44,6 +46,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 const selectProject = `
 SELECT jsonb_build_object(
   'id',p.id,'titulo',p.titulo,'descripcion',p.descripcion,'correlativo_css',p.correlativo_css,
+  'revision',to_char(p.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
   'naturaleza',p.naturaleza,'estado',p.estado,'fecha_inicio',p.fecha_inicio,'fecha_cierre',p.fecha_cierre,
   'cerrado_en',c.cerrada_en,'cerrado_por',c.actor_id,'motivo_cierre',c.motivo,
   'cupo',p.cupos,'area_css',p.atributos->>'area_css','ubicacion_heredada',p.ubicacion,
@@ -120,12 +123,17 @@ func (r *Repository) Save(ctx context.Context, id, actor string, input Input) (s
 	var oldType, oldArea, oldMode string
 	if !creating {
 		var institution, state string
-		err = tx.QueryRow(ctx, `SELECT institution_id::text, estado FROM public.projects WHERE id=$1::text::uuid FOR UPDATE`, id).Scan(&institution, &state)
+		var current bool
+		err = tx.QueryRow(ctx, `SELECT institution_id::text, estado, ($2::text IS NULL OR updated_at=$2::text::timestamptz)
+		  FROM public.projects WHERE id=$1::text::uuid FOR UPDATE`, id, input.Revision).Scan(&institution, &state, &current)
 		if err != nil {
 			return "", err
 		}
 		if state == "FINALIZADO" || state == "CANCELADO" || state == "ABANDONADO" {
 			return "", ErrTerminal
+		}
+		if !current {
+			return "", ErrRevision
 		}
 		if institution != input.Institution {
 			return "", FieldError("institucion_id")
@@ -191,9 +199,23 @@ func (r *Repository) Save(ctx context.Context, id, actor string, input Input) (s
 		  VALUES ($1,$2,$3::text::uuid,$4::text::uuid,$5,$6::text::date,$7,'ACTIVO') RETURNING id::text`,
 			input.Titulo, input.Descripcion, input.Institution, input.District, input.Naturaleza, input.Inicio, input.Cupo).Scan(&id)
 	} else {
+		var coreClassifications bool
+		err = tx.QueryRow(ctx, `SELECT to_regclass('public.project_classifications') IS NOT NULL`).Scan(&coreClassifications)
+		if err != nil {
+			return "", err
+		}
 		_, err = tx.Exec(ctx, `UPDATE public.projects SET titulo=$2,descripcion=$3,district_id=$4::text::uuid,
-		  naturaleza=$5,fecha_inicio=$6::text::date,cupos=$7 WHERE id=$1::text::uuid`, id, input.Titulo,
-			input.Descripcion, input.District, input.Naturaleza, input.Inicio, input.Cupo)
+		  fecha_inicio=$5::text::date,cupos=$6 WHERE id=$1::text::uuid`, id, input.Titulo,
+			input.Descripcion, input.District, input.Inicio, input.Cupo)
+		if err != nil {
+			return "", err
+		}
+		if coreClassifications {
+			_, err = tx.Exec(ctx, `SELECT public.fn_servicio_project_naturaleza($1::text::uuid,$2)`, id, input.Naturaleza)
+		} else {
+			// La demostración local también admite la base de las primeras tres migraciones.
+			_, err = tx.Exec(ctx, `UPDATE public.projects SET naturaleza=$2 WHERE id=$1::text::uuid AND naturaleza IS DISTINCT FROM $2`, id, input.Naturaleza)
+		}
 	}
 	if err != nil {
 		return "", err

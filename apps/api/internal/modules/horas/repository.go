@@ -32,6 +32,7 @@ type Movement struct {
 	Concept     *string   `json:"concepto"`
 	PortalActor *string   `json:"administrador_id"`
 	CoreActor   *string   `json:"usuario_core_id"`
+	Revocable   bool      `json:"revocable"`
 }
 
 type Progress struct {
@@ -125,7 +126,9 @@ func (r *Repository) List(ctx context.Context, student pgtype.UUID, pageSize int
 	}
 
 	rows, err = tx.Query(ctx, `SELECT h.id::text,p.id::text,p.titulo,h.horas,h.naturaleza,h.fecha_horas::text,h.registrado_en,
-		h.origen,coalesce(h.concepto,h.descripcion),a.administrador_id::text,h.registrado_por::text,h.categoria_horas
+		h.origen,coalesce(h.concepto,h.descripcion),a.administrador_id::text,h.registrado_por::text,h.categoria_horas,
+		coalesce(h.aplicativo_origen='SERVICIO' AND a.movimiento_id IS NOT NULL AND p.estado='ACTIVO'
+		  AND e.estado IN ('ASIGNADA','EN_CURSO'),false)
 		FROM public.hour_movements h JOIN public.project_enrollments e ON e.id=h.enrollment_id
 		JOIN public.projects p ON p.id=e.project_id
 		LEFT JOIN horas_sociales.autor_movimiento a ON a.movimiento_id=h.id
@@ -136,7 +139,7 @@ func (r *Repository) List(ctx context.Context, student pgtype.UUID, pageSize int
 	for rows.Next() {
 		var item Movement
 		err = rows.Scan(&item.ID, &item.ProjectID, &item.Project, &item.Hours, &item.Nature, &item.Date, &item.Recorded,
-			&item.Origin, &item.Concept, &item.PortalActor, &item.CoreActor, &item.Category)
+			&item.Origin, &item.Concept, &item.PortalActor, &item.CoreActor, &item.Category, &item.Revocable)
 		if err != nil {
 			rows.Close()
 			return Ledger{}, err
@@ -160,6 +163,17 @@ func (r *Repository) Register(ctx context.Context, project, enrollment, actor pg
 	err = tx.QueryRow(ctx, `SELECT estado,naturaleza FROM public.projects WHERE id=$1 FOR UPDATE`, project).Scan(&state, &nature)
 	if err != nil {
 		return Receipt{}, err
+	}
+	if err = lockRequest(ctx, tx, credit.Request); err != nil {
+		return Receipt{}, err
+	}
+	var revoked bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM horas_sociales.hora_revocada WHERE solicitud_id=$1)`, credit.Request).Scan(&revoked)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if revoked {
+		return Receipt{}, ErrConflict
 	}
 	receipt, err := previous(ctx, tx, project, enrollment, actor, credit)
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -190,8 +204,8 @@ func (r *Repository) Register(ctx context.Context, project, enrollment, actor pg
 	}
 
 	var id pgtype.UUID
-	err = tx.QueryRow(ctx, `INSERT INTO public.hour_movements(enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas)
-		VALUES($1,$2,$3,$4::text::date,$5,'MANUAL',$6,$7) ON CONFLICT ON CONSTRAINT uq_hour_movements_solicitud DO NOTHING
+	err = tx.QueryRow(ctx, `INSERT INTO public.hour_movements(enrollment_id,horas,naturaleza,fecha_horas,solicitud_id,origen,concepto,categoria_horas,aplicativo_origen)
+		VALUES($1,$2,$3,$4::text::date,$5,'MANUAL',$6,$7,'SERVICIO') ON CONFLICT ON CONSTRAINT uq_hour_movements_solicitud DO NOTHING
 		RETURNING id`, enrollment, credit.Hours, nature, credit.Date, credit.Request, credit.Concept, credit.Category).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Another project may have claimed the key while this request was waiting.
@@ -209,6 +223,11 @@ func (r *Repository) Register(ctx context.Context, project, enrollment, actor pg
 		return Receipt{}, err
 	}
 	return Receipt{ID: id.String()}, tx.Commit(ctx)
+}
+
+func lockRequest(ctx context.Context, tx pgx.Tx, id pgtype.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 94065))`, id)
+	return err
 }
 
 func previous(ctx context.Context, tx pgx.Tx, project, enrollment, actor pgtype.UUID, credit Credit) (Receipt, error) {

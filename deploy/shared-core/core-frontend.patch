@@ -1,0 +1,138 @@
+diff --git a/src/components/EditProjectModal.tsx b/src/components/EditProjectModal.tsx
+index f44209f..19d6027 100644
+--- a/src/components/EditProjectModal.tsx
++++ b/src/components/EditProjectModal.tsx
+@@ -44,6 +44,7 @@ export default function EditProjectModal({
+   onSaved?: () => void;
+ }) {
+   const projectFileInputRef = useRef<HTMLInputElement>(null);
++  const revision = useRef(project.revision);
+   const institutionFileInputRef = useRef<HTMLInputElement>(null);
+ 
+   const [projectPreviewUrl, setProjectPreviewUrl] = useState<string | null>(project.imagen);
+@@ -187,6 +188,7 @@ export default function EditProjectModal({
+ 
+     try {
+       await updateProject(project.id, {
++        revision: revision.current,
+         confirmarSimilar: confirmSimilarRef.current || undefined,
+         institutionId: (project as any).institutionId ?? undefined,
+         institutionName,
+@@ -588,4 +590,4 @@ export default function EditProjectModal({
+       </div>
+     </>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/pages/EstudiantePerfilPage.tsx b/src/pages/EstudiantePerfilPage.tsx
+index 25586e1..97440d3 100644
+--- a/src/pages/EstudiantePerfilPage.tsx
++++ b/src/pages/EstudiantePerfilPage.tsx
+@@ -154,30 +154,33 @@ function ParticipationItem({
+ 
+       {open ? (
+         <ul className="sp-movs">
+-          {p.movimientos.map((m) => (
+-            <li key={m.id} className={`sp-mov${onRevoke && m.origen === 'MANUAL' ? ' revocable' : ''}`}>
+-              <span className={`sp-tag ${m.origen === 'MANUAL' ? 'manual' : 'import'}`}>
+-                {m.origen === 'MANUAL' ? 'Manual' : 'Importación CSS'}
+-              </span>
+-              <span className="sp-mov-date">{formatDate(m.fecha)}</span>
+-              <span className="sp-mov-text">
+-                {m.concepto ?? m.descripcion ?? '—'}
+-                {m.registradoPor ? <em> · {m.registradoPor.nombre}</em> : null}
+-              </span>
+-              <strong className="sp-mov-hours">+{fmtNum.format(m.horas)} h</strong>
+-              {onRevoke && m.origen === 'MANUAL' ? (
+-                <button
+-                  type="button"
+-                  className="sp-revoke-btn"
+-                  onClick={() => onRevoke(m)}
+-                  aria-label={`Revocar ${m.horas} h: ${m.concepto ?? 'asignación manual'}`}
+-                  title="Revocar estas horas"
+-                >
+-                  <Trash2 size={15} aria-hidden="true" />
+-                </button>
+-              ) : null}
+-            </li>
+-          ))}
++          {p.movimientos.map((m) => {
++            const canRevoke = onRevoke && (m.revocable ?? m.origen === 'MANUAL');
++            return (
++              <li key={m.id} className={`sp-mov${canRevoke ? ' revocable' : ''}`}>
++                <span className={`sp-tag ${m.origen === 'MANUAL' ? 'manual' : 'import'}`}>
++                  {m.aplicativoOrigen === 'SERVICIO' ? 'Manual · Servicio' : m.origen === 'MANUAL' ? 'Manual' : 'Importación CSS'}
++                </span>
++                <span className="sp-mov-date">{formatDate(m.fecha)}</span>
++                <span className="sp-mov-text">
++                  {m.concepto ?? m.descripcion ?? '—'}
++                  {m.registradoPor ? <em> · {m.registradoPor.nombre}</em> : null}
++                </span>
++                <strong className="sp-mov-hours">+{fmtNum.format(m.horas)} h</strong>
++                {canRevoke ? (
++                  <button
++                    type="button"
++                    className="sp-revoke-btn"
++                    onClick={() => onRevoke?.(m)}
++                    aria-label={`Revocar ${m.horas} h: ${m.concepto ?? 'asignación manual'}`}
++                    title="Revocar estas horas"
++                  >
++                    <Trash2 size={15} aria-hidden="true" />
++                  </button>
++                ) : null}
++              </li>
++            );
++          })}
+         </ul>
+       ) : null}
+     </li>
+diff --git a/src/pages/ProyectosPage.tsx b/src/pages/ProyectosPage.tsx
+index f6eeda6..a807236 100644
+--- a/src/pages/ProyectosPage.tsx
++++ b/src/pages/ProyectosPage.tsx
+@@ -475,7 +475,7 @@ export function ProyectoDetallePage() {
+     if (!project) return;
+     setSavingStatus(true);
+     try {
+-      const updated = await updateProject(project.id, { estado: nextStatus });
++      const updated = await updateProject(project.id, { estado: nextStatus, revision: project.revision });
+       setProject(updated);
+       setStatusDraft(toVisibleStatus(updated.status, updated.estado));
+     } catch (err) {
+@@ -1133,4 +1133,4 @@ export function ProyectoDetallePage() {
+       )}
+     </div>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/src/services/api.ts b/src/services/api.ts
+index bbc1bd0..04d7fc9 100644
+--- a/src/services/api.ts
++++ b/src/services/api.ts
+@@ -376,6 +376,7 @@ export type EnrollStudentPayload = {
+ 
+ export type ProjectDetailResponse = {
+   id: number | string;
++  revision?: string;
+   nombre: string;
+   titulo: string;
+   imagen: string | null;
+@@ -428,6 +429,7 @@ export function createProject(payload: CreateProjectPayload) {
+ }
+ 
+ export type UpdateProjectPayload = {
++  revision?: string;
+   /** Guardar aunque exista un proyecto/institución con nombre equivalente (tras ver el 409 *_SIMILAR). */
+   confirmarSimilar?: boolean;
+   institutionId?: string | number;
+@@ -1148,6 +1150,8 @@ export type StudentHourMovement = {
+   horas: number;
+   naturaleza: HourNaturaleza;
+   origen: HourOrigin;
++  aplicativoOrigen?: 'CORE' | 'SERVICIO' | null;
++  revocable?: boolean;
+   /** YYYY-MM-DD */
+   fecha: string;
+   concepto: string | null;

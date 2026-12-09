@@ -44,6 +44,7 @@ func TestProyectosAPIPostgreSQL(t *testing.T) {
 		return w.Body.Bytes()
 	}
 	type project struct {
+		Revision   string
 		ID         string
 		District   string `json:"distrito_id"`
 		Estado     string
@@ -79,10 +80,17 @@ func TestProyectosAPIPostgreSQL(t *testing.T) {
 		t.Fatalf("alta inesperada: %+v", item)
 	}
 	call("POST", base, body, true, 409)
-	item = read(call("PUT", base+"/"+item.ID, strings.Replace(body, a, b, 1), true, 200))
+	edit := strings.Replace(body, a, b, 1)
+	edit = strings.Replace(edit, "{", `{"revision":"`+item.Revision+`",`, 1)
+	edit = strings.Replace(edit, `"descripcion":`, `"naturaleza":"INTERNA","descripcion":`, 1)
+	item = read(call("PUT", base+"/"+item.ID, edit, true, 200))
 	if item.Area != b {
 		t.Fatal("no cambió el área vigente")
 	}
+	if item.Naturaleza != "INTERNA" {
+		t.Fatal("no cambió la naturaleza")
+	}
+	call("PUT", base+"/"+item.ID, edit, true, 409)
 	var page struct {
 		Proyectos []project
 		Pagina    paginaCatalogo

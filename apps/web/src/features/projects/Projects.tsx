@@ -14,7 +14,7 @@ import TerritorySelector from '../territory/TerritorySelector';
 
 type Contact = { nombre: string; correo: string | null; telefono: string | null; extension: string | null };
 type Project = {
-  id: string; titulo: string; descripcion: string; estado: string; naturaleza: string; cupo: number | null;
+  id: string; titulo: string; descripcion: string; estado: string; naturaleza: string; cupo: number | null; revision: string;
   cerrado_por: string | null; motivo_cierre: string | null;
   fecha_inicio: string | null; fecha_cierre: string | null; correlativo_css: string | null;
   institucion_id: string; institucion: string; sede: string | null; sede_departamento?: string | null; distrito_id: string | null;
@@ -53,6 +53,7 @@ async function institutions(signal: AbortSignal) {
 function message(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 404) return 'El proyecto no está disponible.';
+    if (error.field === 'revision') return 'El proyecto cambió. Cierra el formulario y vuelve a abrirlo para revisar los datos actuales.';
     if (error.status === 409) return 'Ya existe un proyecto con ese título en la institución.';
     if (error.field === 'escritura_core') return 'La edición de proyectos todavía no está habilitada en este entorno.';
     if (error.field === 'distrito_id') return 'Selecciona un municipio válido para la ejecución.';
@@ -76,6 +77,7 @@ function CatalogSelect({ item, project }: { item: typeof catalogFields[number]; 
 }
 
 function ProjectForm({ project, saved, cancel }: { project?: Project; saved: (p: Project) => void; cancel: () => void }) {
+  const [revision] = useState(project?.revision);
   const [selected, select] = useState(project?.institucion_id ?? '');
   const [territory, setTerritory] = useState(emptyTerritory);
   const [changeTerritory, setChangeTerritory] = useState(!project?.distrito_id);
@@ -96,6 +98,7 @@ function ProjectForm({ project, saved, cancel }: { project?: Project; saved: (p:
     if (!distrito_id) { setError('Selecciona el municipio de ejecución.'); return; }
     setError('');
     save.mutate({
+      revision,
       titulo: value('titulo'), descripcion: value('descripcion'), institucion_id: selected, distrito_id,
       naturaleza: value('naturaleza'), cupo: value('cupo') ? Number(value('cupo')) : null,
       fecha_inicio: value('fecha_inicio') || null, tipo_id: value('tipo_id'), area_id: value('area_id'),

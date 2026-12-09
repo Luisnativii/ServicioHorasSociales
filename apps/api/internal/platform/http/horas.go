@@ -19,13 +19,14 @@ import (
 
 func HorasRoutes(repo *horas.Repository, enabled bool) func(chi.Router) {
 	return func(r chi.Router) {
-		r.Get("/estudiantes/{id}/horas", listHours(repo))
+		r.Get("/estudiantes/{id}/horas", listHours(repo, enabled))
 		r.Get("/estudiantes/{id}/horas.xlsx", exportHours(repo))
+		r.Post("/estudiantes/{id}/horas/{movimiento}/revocacion", revokeHours(repo, enabled))
 		r.Post("/proyectos/{id}/participaciones/{participacion}/horas", registerHours(repo, enabled))
 	}
 }
 
-func listHours(repo *horas.Repository) http.HandlerFunc {
+func listHours(repo *horas.Repository, enabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		student, err := catalogoUUID(chi.URLParam(r, "id"))
 		if err != nil {
@@ -51,12 +52,65 @@ func listHours(repo *horas.Repository) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		ledger, err := repo.List(ctx, student, page.PageSize, page.Offset, false)
+		if !enabled {
+			for i := range ledger.Items {
+				ledger.Items[i].Revocable = false
+			}
+		}
 		writeHours(w, r, http.StatusOK, struct {
 			Items    []horas.Movement `json:"movimientos"`
 			Progress horas.Progress   `json:"avance"`
 			Page     paginaCatalogo   `json:"pagina"`
 			Monthly  []horas.Month    `json:"meses"`
 		}{ledger.Items, ledger.Progress, paginaCatalogo{page.Page, page.PageSize, ledger.Total}, ledger.Monthly}, err)
+	}
+}
+
+func revokeHours(repo *horas.Repository, enabled bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !enabled {
+			writeFieldError(w, r, "service_unavailable", "escritura_core")
+			return
+		}
+		student, err := catalogoUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			WriteInputError(w, r, err)
+			return
+		}
+		movement, err := catalogoUUID(chi.URLParam(r, "movimiento"))
+		if err != nil {
+			WriteInputError(w, r, err)
+			return
+		}
+		identity, ok := auth.FromContext(r.Context())
+		if !ok {
+			WriteError(w, r, "unauthorized")
+			return
+		}
+		actor, err := catalogoUUID(identity.ID)
+		if err != nil {
+			WriteError(w, r, "unauthorized")
+			return
+		}
+		var body struct {
+			Motivo string `json:"motivo"`
+		}
+		if err := ReadJSON(w, r, &body); err != nil {
+			WriteInputError(w, r, err)
+			return
+		}
+		body.Motivo = strings.TrimSpace(body.Motivo)
+		if body.Motivo == "" || utf8.RuneCountInString(body.Motivo) > 500 || strings.ContainsRune(body.Motivo, 0) {
+			writeFieldError(w, r, "bad_request", "motivo")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := repo.Revoke(ctx, student, movement, actor, body.Motivo); err != nil {
+			writeHours(w, r, http.StatusOK, nil, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

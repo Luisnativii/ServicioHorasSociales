@@ -1,0 +1,25 @@
+services:
+  db:
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes: !override
+      - ./tests/shared-core-init.sh:/docker-entrypoint-initdb.d/10-core.sh:ro
+      - ../horas-sociales-core-backend/src/database/migrations:/opt/core-migrations:ro
+
+  core-backend:
+    profiles: [tools]
+    build: ../horas-sociales-core-backend
+    image: hs-test-shared-core-backend:${APP_VERSION:-0.0.1}
+    environment:
+      DB_HOST: db
+      DB_NAME: ${POSTGRES_DB:?}
+      DB_USER: ${POSTGRES_USER:?}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?}
+      AUTH_SECRET: ${POSTGRES_PASSWORD:?}
+      DUI_HASH_KEY: ${POSTGRES_PASSWORD:?}
+      DUI_ENCRYPTION_KEY: ${POSTGRES_PASSWORD:?}
+      AUTH_ALLOW_REGISTER: "false"
+      LOG_LEVEL: error
+    volumes:
+      - ./tests/shared-core-backend.mjs:/app/shared-core-backend.mjs:ro
+    networks: [data]

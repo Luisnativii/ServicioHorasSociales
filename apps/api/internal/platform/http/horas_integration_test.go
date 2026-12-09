@@ -32,6 +32,7 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	const endpoint2 = project2 + "/participaciones/00000000-0000-4000-8000-000000065012/horas"
 	const key = "00000000-0000-4000-8000-000000065021"
 	const second = "00000000-0000-4000-8000-000000065022"
+	const correction = "00000000-0000-4000-8000-000000065023"
 	var csrf *http.Cookie
 	call := func(method, path, body string, proof bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, origin+path, strings.NewReader(body))
@@ -138,6 +139,22 @@ func TestHorasAPIPostgreSQL(t *testing.T) {
 	unauthenticated := httptest.NewRecorder()
 	router.ServeHTTP(unauthenticated, httptest.NewRequest("GET", origin+ledger+".xlsx", nil))
 	check(unauthenticated, 401, "")
+
+	extra := call("POST", endpoint1, input("1", today, correction), true)
+	check(extra, 201, "")
+	var credited horas.Receipt
+	if err := json.Unmarshal(extra.Body.Bytes(), &credited); err != nil {
+		t.Fatal(err)
+	}
+	revoke := ledger + "/" + credited.ID + "/revocacion"
+	check(call("POST", revoke, `{"motivo":"Acreditación de prueba"}`, false), 403, "")
+	check(call("POST", revoke, `{"motivo":"Acreditación de prueba"}`, true), 204, "")
+	check(call("POST", revoke, `{"motivo":"Reintento"}`, true), 204, "")
+	check(call("POST", endpoint1, input("1", today, correction), true), 409, "solicitud_id")
+	read(ledger)
+	if page.Avance.Internal != 350 || page.Pagina.Total != 2 {
+		t.Fatalf("la hora revocada sigue en el saldo: %+v", page)
+	}
 
 	closeBody := `{"accion":"cancelar","fecha_cierre":"` + today + `","motivo":"Cierre sintético"}`
 	check(call("POST", project1+"/cierre", closeBody, true), 200, "")

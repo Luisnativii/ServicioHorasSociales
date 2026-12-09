@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dc() { bash scripts/dc-test.sh --core "$@"; }
+mode=--core
+if [ "${1:-}" = --shared ]; then
+  mode=--shared-core
+  shift
+fi
+dc() { bash scripts/dc-test.sh "$mode" "$@"; }
 db_sql() {
   dc exec -T db sh -c 'exec psql -X -qAt -v ON_ERROR_STOP=1 -v app_role=hs_core_probe -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' sh "$@"
 }
@@ -22,6 +27,7 @@ cleanup() {
   result=$?
   trap - EXIT
   if [ "$result" -ne 0 ]; then dc logs --tail=40 api api-missing db >&2 || true; fi
+  if [ "$mode" = --shared-core ]; then dc unpause db >/dev/null 2>&1 || true; fi
   dc rm --stop --force web >/dev/null || true
   dc down >/dev/null || true
   exit "$result"
@@ -54,7 +60,9 @@ INSERT INTO public.careers (id, faculty_id, nombre, activo) VALUES
 ON CONFLICT (id) DO NOTHING;
 DO $check$
 BEGIN
-  IF (SELECT count(*) = 3 AND bool_and(length(trim(checksum)) = 64) FROM public.schema_migrations) IS NOT TRUE
+  IF (SELECT bool_and(length(trim(checksum)) = 64)
+        AND (count(*) = 3 OR bool_or(name = '019_contrato_servicio_horas.sql'))
+        FROM public.schema_migrations) IS NOT TRUE
      OR has_schema_privilege('hs_core_probe', 'public', 'CREATE')
      OR has_table_privilege('hs_core_probe', 'public.faculties', 'INSERT, UPDATE, DELETE')
      OR has_table_privilege('hs_core_probe', 'public.careers', 'INSERT, UPDATE, DELETE')
@@ -117,10 +125,14 @@ DELETE FROM horas_sociales.proyecto_responsable WHERE proyecto_id IN (SELECT id 
 DELETE FROM horas_sociales.proyecto_clasificacion WHERE proyecto_id IN (SELECT id FROM public.projects WHERE titulo='Proyecto API #50');
 DELETE FROM public.projects WHERE titulo='Proyecto API #50';
 SQL
-db_sql < deploy/core-local/proyectos-permisos.sql
-db_sql < deploy/core-local/participaciones-permisos.sql
-db_sql < deploy/core-local/contacto-institucional.sql
-db_sql < deploy/core-local/estudiantes-vigencias.sql
+if [ "$mode" = --shared-core ]; then
+  db_sql < deploy/shared-core/grants.sql
+else
+  db_sql < deploy/core-local/proyectos-permisos.sql
+  db_sql < deploy/core-local/participaciones-permisos.sql
+  db_sql < deploy/core-local/contacto-institucional.sql
+  db_sql < deploy/core-local/estudiantes-vigencias.sql
+fi
 db_sql <<'SQL'
 BEGIN;
 INSERT INTO public.careers (id, faculty_id, nombre, activo)
@@ -218,9 +230,12 @@ SQL
     printf 'COMMIT;\n'
   } | db_sql
 fi
-db_sql < deploy/core-local/cierres-permisos.sql
-db_sql < deploy/core-local/categoria-horas.sql
-db_sql < deploy/core-local/horas-permisos.sql
+if [ "$mode" = --core ]; then
+  db_sql < deploy/core-local/cierres-permisos.sql
+  db_sql < deploy/core-local/categoria-horas.sql
+  db_sql < deploy/core-local/horas-permisos.sql
+  db_sql < deploy/core-local/revocar-horas.sql
+fi
 if [ "$(db_sql <<'SQL'
 SELECT to_regclass('horas_sociales.autor_movimiento') IS NOT NULL;
 SQL
@@ -233,6 +248,20 @@ SQL
 fi
 db_sql <<'SQL'
 GRANT SELECT, INSERT ON horas_sociales.autor_movimiento TO hs_core_probe;
+SQL
+if [ "$(db_sql <<'SQL'
+SELECT to_regclass('horas_sociales.hora_revocada') IS NOT NULL;
+SQL
+)" != t ]; then
+  sed '/^-- +goose Down/,$d' apps/api/db/migrations/00009_horas_revocadas.sql | db_sql
+fi
+db_sql <<'SQL'
+GRANT SELECT, INSERT ON horas_sociales.hora_revocada TO hs_core_probe;
+WITH cleaned AS (
+  DELETE FROM horas_sociales.hora_revocada WHERE solicitud_id = '00000000-0000-4000-8000-000000065023'
+  RETURNING movimiento_id
+)
+DELETE FROM horas_sociales.autor_movimiento a USING cleaned WHERE a.movimiento_id = cleaned.movimiento_id;
 SQL
 db_sql <<'SQL'
 GRANT SELECT, INSERT ON horas_sociales.cierre_evento TO hs_core_probe;
@@ -340,6 +369,9 @@ dc build api
 dc up -d --no-build --no-deps api api-missing
 dc run --rm --no-deps -T probe
 dc run --rm --no-deps --build -T catalogo-test
+if [ "$mode" = --shared-core ]; then
+  db_sql < tests/shared-core-contract.sql
+fi
 db_sql <<'SQL'
 BEGIN;
 DO $check$
@@ -388,9 +420,16 @@ SQL
 echo 'hs-test-core: institución inactiva con auditoría única y proyecto vinculado intacto.'
 [ "$(snapshot)" = "$before" ] || { echo 'La API alteró el catálogo o el registro de migraciones del core.' >&2; exit 1; }
 echo 'hs-test-core: se conservaron el catálogo y el registro de migraciones.'
-dc stop db
-dc run --rm --no-deps -T probe --db-down
-dc up -d --wait --wait-timeout 90 db
+if [ "$mode" = --shared-core ]; then
+  # Detener el contenedor descartaría PGDATA tmpfs. Pausar simula indisponibilidad.
+  dc pause db
+  dc run --rm --no-deps -T probe --db-down
+  dc unpause db
+else
+  dc stop db
+  dc run --rm --no-deps -T probe --db-down
+  dc up -d --wait --wait-timeout 90 db
+fi
 dc run --rm --no-deps -T probe
 [ "$(snapshot)" = "$before" ] || { echo 'El reinicio cambió los datos de prueba.' >&2; exit 1; }
 echo 'hs-test-core: PostgreSQL se recuperó y readiness volvió a 200.'
@@ -459,4 +498,9 @@ SQL
     rm -f "$samples"
     [ "$rc" = 0 ]
   fi
+fi
+
+if [ "$mode" = --shared-core ]; then
+  dc up -d --build --no-deps --wait --wait-timeout 150 core-backend
+  dc exec -T core-backend node /app/shared-core-backend.mjs
 fi

@@ -31,6 +31,7 @@ files=(-f compose.yaml -f compose.test.yaml)
 case "${1:-}" in
   --runtime) project=hs-test-runtime; files=(-f tests/compose.runtime.yaml); shift;;
   --core) project=hs-test-core; files=(-f tests/compose.core.yaml); shift;;
+  --shared-core) project=hs-test-shared-core; files=(-f tests/compose.core.yaml -f tests/compose.shared-core.yaml); shift;;
 esac
 for arg in "$@"; do
   case "$arg" in
@@ -44,6 +45,8 @@ APP_VERSION=$(bash scripts/version.sh)
 export APP_VERSION
 source scripts/db-roles-env.sh
 db_roles_args=()
-if [ "$project" != hs-test-core ]; then db_roles_env_args hs-test; fi
+if [ "$project" != hs-test-core ] && [ "$project" != hs-test-shared-core ]; then db_roles_env_args hs-test; fi
+# Git Bash debe convertir "$PWD" para Docker Desktop, pero estas rutas pertenecen al contenedor.
+export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/e2e-secrets/;/app/shared-core-backend.mjs"
 exec docker compose --project-directory "$PWD" --env-file .secrets/hs-test.env \
   ${db_roles_args[@]+"${db_roles_args[@]}"} -p "$project" "${files[@]}" "$@"

@@ -1,5 +1,8 @@
 # Integración con PostgreSQL del core por Tailscale
 
+Para la versión que integra ambos backends con el esquema completo del Core,
+consulta el [contrato compartido, el ensayo y el procedimiento de instalación](INTEGRACION-POSTGRESQL.md).
+
 La API Go se conecta directamente a PostgreSQL del core. El navegador usa la API del portal. El equipo del core administra el esquema `public`, sus migraciones y sus datos. El portal administra `horas_sociales` mediante [sus migraciones Goose](../apps/api/db/migrations). La integración compartida queda pendiente de validación con su operador.
 
 ## Preparar la conexión
