@@ -51,11 +51,15 @@ inventario y la carga del catálogo territorial siguen en
    con la versión compatible de su backend. La migración usa un límite de
    espera para los bloqueos de DDL. Si falla, comparar el estado con el
    inventario y reintentar cuando se libere el bloqueo.
-4. Preparar la cuenta de ejecución y la cuenta de migración de Servicio.
-   Aplicar Goose en `horas_sociales` con su registro de versiones. Revisar
+4. Para una instalación vacía, ejecutar Goose `up-to 1` con la cuenta de
+   arranque, para crear `horas_sociales` y `public.goose_db_version`.
+   Revisar los roles existentes y usar
+   [el aprovisionamiento de roles del Portal](../scripts/provision-db-roles.sql)
+   para `hs_app` y `hs_migrator`, inyectando sus claves sin registrarlas.
+   Ejecutar las migraciones pendientes con `hs_migrator`. Revisar
    la propiedad y los grants existentes antes de ejecutar
    [los permisos de operación sobre el Core](../deploy/shared-core/grants.sql),
-   pasando `-v app_role=<rol-de-servicio>` a `psql`. Usar un rol dedicado con
+   pasando `-v app_role=hs_app` a `psql`. Usar un rol dedicado con
    acceso por columna, según el script. Los roles de la demo son exclusivos de
    su entorno.
 5. Configurar [Compose de Servicio](../deploy/shared-core/compose.yaml) con las
