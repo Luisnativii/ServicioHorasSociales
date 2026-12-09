@@ -114,3 +114,6 @@ autorizados que cubran expedientes con acreditaciones y cierres de Servicio.
 - El frontend del Core sobre `7bb0366` compiló con el parche y Chromium
   comprobó que el expediente conserva la opción de revocar para horas del
   Core y la oculta para horas de Servicio.
+- El ensayo `--shared --e2e` pasó el recorrido Chromium de Servicio con dos
+  administradores, CSRF, instituciones, proyectos, expedientes, asignación,
+  acreditación, revocación, retiro, cierre, reportes, Excel y cierre de sesión.
