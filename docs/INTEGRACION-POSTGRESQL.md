@@ -28,8 +28,9 @@ parche con `git apply --check <ruta-al-parche>` y aplicarlo con
 
 ## Ensayo local
 
-Colocar `horas-sociales-core-backend` como repositorio hermano y revisar ambos
-diffs. Ejecutar desde Servicio, con Docker activo:
+Colocar el checkout del fork en la carpeta hermana `horas-sociales-core-backend`
+y revisar ambos diffs. Para un checkout nuevo, indicar ese nombre al clonar
+el fork `Luisnativii/Core-horas-sociales`. Ejecutar desde Servicio, con Docker activo:
 
 ```bash
 bash scripts/check-core-readiness.sh
@@ -99,3 +100,17 @@ de instituciones y estudiantes siguen pendientes. El ensayo
 sintético comprueba el SQL de conciliación que actualiza horas CSS y conserva
 las horas manuales. La regresión completa del Core necesita PDF y Excel
 autorizados que cubran expedientes con acreditaciones y cierres de Servicio.
+
+## Evidencia de ensayo
+
+- PostgreSQL 16 aislado con el esquema completo del Core y con la base local
+  histórica. Las pruebas de Servicio cubrieron sus permisos, el alta y la
+  edición de proyectos, la revocación con reintento, el cierre y los reportes.
+- Goose aplicó hasta `00009` en el PostgreSQL 18 de pruebas de Servicio,
+  con cuentas de ejecución y migración separadas.
+- El backend del Core pasó el ensayo HTTP de contacto, revisión, cupos,
+  cierre y horas. El paso SQL de conciliación CSS actualizó el movimiento
+  importado y conservó el manual en un lote sintético.
+- El frontend del Core sobre `7bb0366` compiló con el parche y Chromium
+  comprobó que el expediente conserva la opción de revocar para horas del
+  Core y la oculta para horas de Servicio.

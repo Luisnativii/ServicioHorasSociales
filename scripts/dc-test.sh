@@ -46,5 +46,7 @@ export APP_VERSION
 source scripts/db-roles-env.sh
 db_roles_args=()
 if [ "$project" != hs-test-core ] && [ "$project" != hs-test-shared-core ]; then db_roles_env_args hs-test; fi
+# Git Bash debe convertir "$PWD" para Docker Desktop, pero estas rutas pertenecen al contenedor.
+export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/e2e-secrets/;/app/shared-core-backend.mjs"
 exec docker compose --project-directory "$PWD" --env-file .secrets/hs-test.env \
   ${db_roles_args[@]+"${db_roles_args[@]}"} -p "$project" "${files[@]}" "$@"
