@@ -5,8 +5,16 @@ En la laptop corren dos frontends, dos backends y un PostgreSQL. Core administra
 Los dos backends escriben con sus propias reglas de negocio y comparten las
 identidades, los estados terminales y el libro de horas.
 
-El trabajo se prepara en `chore/94-integracion-postgresql-compartido` en ambos
-repositorios. [Issue de despliegue](https://github.com/Luisnativii/ServicioHorasSociales/issues/94)
+El trabajo se prepara en `chore/94-integracion-postgresql-compartido` en Servicio
+y en el fork propio del backend Core. El repositorio original es la referencia
+para sincronizar cambios del equipo del Core. [Rama del Core](https://github.com/Luisnativii/Core-horas-sociales/tree/chore/94-integracion-postgresql-compartido) · [Issue de despliegue](https://github.com/Luisnativii/ServicioHorasSociales/issues/94)
+
+El [parche del frontend del Core](../deploy/shared-core/core-frontend.patch)
+está preparado sobre `7bb0366` del repositorio público de su equipo. El editor
+envía la revisión del proyecto y el libro identifica las horas de Servicio y
+oculta su botón de revocación. Desde el checkout del frontend, comprobar el
+parche con `git apply --check <ruta-al-parche>` y aplicarlo con
+`git apply <ruta-al-parche>`. [Frontend del Core](https://github.com/jaalgori0/Proyecto-de-horas-sociales-frontend/tree/7bb0366)
 
 | Operación | Contrato compartido |
 | --- | --- |
@@ -48,7 +56,7 @@ inventario y la carga del catálogo territorial siguen en
    histórico. Las instalaciones nuevas conservan `NULL` en los movimientos
    antiguos del Core.
 3. Aplicar `019_contrato_servicio_horas.sql` con el migrador del Core, junto
-   con la versión compatible de su backend. La migración usa un límite de
+   con la versión compatible de su backend y el parche de su frontend. La migración usa un límite de
    espera para los bloqueos de DDL. Si falla, comparar el estado con el
    inventario y reintentar cuando se libere el bloqueo.
 4. Para una instalación vacía, ejecutar Goose `up-to 1` con la cuenta de
@@ -85,10 +93,9 @@ operador si el incidente requiere rebobinar información compartida.
 
 ## Alcance pendiente de aceptación
 
-La validación final exige el frontend del Core, la laptop y el inventario de su
-base. Hay que verificar que el frontend del Core envíe la revisión en la
-edición de proyectos y use el indicador `revocable` del libro. Las ediciones
-obsoletas de instituciones y estudiantes siguen pendientes. El ensayo
+La validación final exige confirmar la revisión del frontend que está
+instalada en la laptop y el inventario de su base. Las ediciones obsoletas
+de instituciones y estudiantes siguen pendientes. El ensayo
 sintético comprueba el SQL de conciliación que actualiza horas CSS y conserva
 las horas manuales. La regresión completa del Core necesita PDF y Excel
 autorizados que cubran expedientes con acreditaciones y cierres de Servicio.
